@@ -28,7 +28,7 @@ FROM --platform=linux/amd64 debian:13.7-slim@sha256:a72b4433de1cf7d6bae0c4cee74d
 # override it together with FLUTTER_VERSION, or pass it empty to skip the check
 # (Renovate bumps the version, not the checksum; ci/flutter-env.sh pins the same two).
 # renovate: datasource=github-tags depName=flutter/flutter versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
-ARG FLUTTER_VERSION=3.50.0
+ARG FLUTTER_VERSION=3.50.1
 ARG FLUTTER_SHA256=6ea2d806fd57269ae783e6788e2a81fc26eaad782f1e0d0ff38623bb765ff9f5
 
 RUN apt-get update \
