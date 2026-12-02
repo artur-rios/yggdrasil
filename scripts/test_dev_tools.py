@@ -173,7 +173,7 @@ class DevToolchainsTests(unittest.TestCase):
     GO = "1.26.10"
     HUGO = "0.165.0"
     NODE = "v24.11.0"
-    FLUTTER = "3.50.0"
+    FLUTTER = "3.50.1"
     FLUTTER_URL = ("https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/"
                    f"flutter_linux_{FLUTTER}-stable.tar.xz")
     UV = "uv-x86_64-unknown-linux-gnu.tar.gz"
@@ -364,7 +364,7 @@ class DevToolchainsTests(unittest.TestCase):
     def test_given_the_pins_when_read_then_flutter_is_the_one_the_repositories_pin(self):
         text = DEV_TOOLCHAINS.read_text()
         self.assertIn(f"FLUTTER_VERSION={self.FLUTTER}\n", text)
-        self.assertIn("FLUTTER_SHA256=6ea2d806fd57269ae783e6788e2a81fc26eaad782f1e0d0ff38623bb765ff9f5\n", text)
+        self.assertIn("FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678\n", text)
         self.assertIn(f"GO_VERSION={self.GO}\n", text)
         self.assertIn(f"HUGO_VERSION={self.HUGO}\n", text)
 

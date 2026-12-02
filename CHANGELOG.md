@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **The console builds with Flutter 3.50.1**, from 3.50.0: the Jenkins check and the APK release
+  (`ci/flutter-env.sh`, with the 3.50.1 archive's checksum), the web image (`console/Dockerfile`) and the GitHub
+  workflows (`ci.yml`, `release-windows.yml`). `dev-toolchains` installs 3.50.1 too: run it again as `dev`
+  after upgrading. The Android NDK stays at 28.2.13676358, Flutter 3.50.1's default.
+
 ## [0.13.21] - 2026-11-28
 
 ### Changed
