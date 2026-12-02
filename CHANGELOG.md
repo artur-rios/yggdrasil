@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **The accounting reconciliation study site.** `ml-accounting-reconciliation-docs`, in the `personal` system: the
+  study site of the TCC in the repository `ml-accounting-reconciliation` (its `site/`, built by the repository's
+  `Dockerfile`), served at `docs.artur-rios.tech/ml-accounting-reconciliation` and deployed to production from
+  `main`, with its stack files from the site templates. Its check `site` builds the site's image; the
+  repositories entry `ml-accounting-reconciliation` keeps `lint` and `build`, like `personal-lab` and its site.
+
 ### Changed
 
 - **The console builds with Flutter 3.50.1**, from 3.50.0: the Jenkins check and the APK release
