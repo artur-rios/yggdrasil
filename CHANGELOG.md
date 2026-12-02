@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.22] - 2026-12-02
+
 ### Added
 
 - **The accounting reconciliation study site.** `ml-accounting-reconciliation-docs`, in the `personal` system: the
@@ -1784,7 +1786,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.13.21...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.13.22...HEAD
+[0.13.22]: https://github.com/artur-rios/yggdrasil/compare/v0.13.21...v0.13.22
 [0.13.21]: https://github.com/artur-rios/yggdrasil/compare/v0.13.20...v0.13.21
 [0.13.20]: https://github.com/artur-rios/yggdrasil/compare/v0.13.19...v0.13.20
 [0.13.19]: https://github.com/artur-rios/yggdrasil/compare/v0.13.18...v0.13.19
