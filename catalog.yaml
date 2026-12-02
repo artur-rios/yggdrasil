@@ -201,7 +201,7 @@ repositories:
   - id: maestro-cli # Python
     checks: [lint, build]
     rules: basic
-  - id: ml-accounting-reconciliation # Python
+  - id: ml-accounting-reconciliation # Python; its study site is the application ml-accounting-reconciliation-docs
     checks: [lint, build]
     rules: basic
   - id: personal-blog-comments # a README: the blog's comments live in its issues
@@ -798,6 +798,20 @@ systems:
         domain: artur-rios.tech
         host: lab
         checks: []
+        environments:
+          production: { trigger: branch, branches: main }
+      # The study site of the TCC in the repositories entry ml-accounting-reconciliation (its research code,
+      # never deployed): an Astro site in site/, built by the repository's Dockerfile and deployed on main.
+      # Its own `site` check builds that image, so only a change to the site or its sources runs it.
+      - id: ml-accounting-reconciliation-docs
+        name: Accounting reconciliation study site
+        kind: web
+        repository: ml-accounting-reconciliation
+        health: http://ml-accounting-reconciliation-docs:8080/healthz
+        domain: artur-rios.tech
+        host: docs
+        path: /ml-accounting-reconciliation
+        checks: [site]
         environments:
           production: { trigger: branch, branches: main }
       # A fork, whose default branch is master.

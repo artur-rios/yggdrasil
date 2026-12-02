@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.22] - 2026-12-02
+
+### Added
+
+- **The accounting reconciliation study site.** `ml-accounting-reconciliation-docs`, in the `personal` system: the
+  study site of the TCC in the repository `ml-accounting-reconciliation` (its `site/`, built by the repository's
+  `Dockerfile`), served at `docs.artur-rios.tech/ml-accounting-reconciliation` and deployed to production from
+  `main`, with its stack files from the site templates. Its check `site` builds the site's image; the
+  repositories entry `ml-accounting-reconciliation` keeps `lint` and `build`, like `personal-lab` and its site.
+
+### Changed
+
+- **The console builds with Flutter 3.50.1**, from 3.50.0: the Jenkins check and the APK release
+  (`ci/flutter-env.sh`, with the 3.50.1 archive's checksum), the web image (`console/Dockerfile`) and the GitHub
+  workflows (`ci.yml`, `release-windows.yml`). `dev-toolchains` installs 3.50.1 too: run it again as `dev`
+  after upgrading. The Android NDK stays at 28.2.13676358, Flutter 3.50.1's default.
+
 ## [0.13.21] - 2026-11-28
 
 ### Changed
@@ -1769,7 +1786,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.13.21...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.13.22...HEAD
+[0.13.22]: https://github.com/artur-rios/yggdrasil/compare/v0.13.21...v0.13.22
 [0.13.21]: https://github.com/artur-rios/yggdrasil/compare/v0.13.20...v0.13.21
 [0.13.20]: https://github.com/artur-rios/yggdrasil/compare/v0.13.19...v0.13.20
 [0.13.19]: https://github.com/artur-rios/yggdrasil/compare/v0.13.18...v0.13.19

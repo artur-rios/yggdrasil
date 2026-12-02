@@ -11,8 +11,8 @@
 set -euo pipefail
 
 # The repositories' ci/flutter-env.sh pins (FLUTTER_VERSION, FLUTTER_SHA256).
-FLUTTER_VERSION=3.50.0
-FLUTTER_SHA256=6ea2d806fd57269ae783e6788e2a81fc26eaad782f1e0d0ff38623bb765ff9f5
+FLUTTER_VERSION=3.50.1
+FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
 # The docs' Dockerfiles: golang and hugomods/hugo:debian-node-lts-<HUGO_VERSION>.
 GO_VERSION=1.26.10
 HUGO_VERSION=0.165.0
