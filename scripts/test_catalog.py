@@ -1116,7 +1116,8 @@ def checklist_rows():
         cells = _cells(line)
         kinds = {kind.strip().split(" ")[0] for kind in cells[1].split(",")}
         jobs = [(m["job"], m["verdict"]) for m in (JOB.fullmatch(j) for j in cells[3].split("<br>") if j) if m]
-        rows[cells[0]] = {"kinds": kinds, "jobs": jobs, "secrets": re.findall(r"`([A-Z0-9_]+)`", cells[4])}
+        rows[cells[0]] = {"kinds": kinds, "jobs": jobs, "secrets": re.findall(r"`([A-Z0-9_]+)`", cells[4]),
+                          "github": cells[2], "model": cells[7]}
     return rows
 
 
@@ -1173,7 +1174,11 @@ class RealCatalogTests(unittest.TestCase):
                 deciding = self.entries[name][0]
                 if deciding["kind"] == "repository":
                     had = any(job.startswith("branch-policy.yml/") for job, _ in self.rows[name]["jobs"])
-                    self.assertEqual(deciding["entry"]["rules"], "release" if had else "basic")
+                    # A repository created on Forgejo after the move had no GitHub workflow to go by: its row's
+                    # Branch model, written by hand, is the decision (mosaic-api and mosaic-ui: release).
+                    created_here = self.rows[name]["github"] == "not on GitHub Actions"
+                    expected = self.rows[name]["model"] if created_here else ("release" if had else "basic")
+                    self.assertEqual(deciding["entry"]["rules"], expected)
 
     def test_given_dotnet_datas_tag_pattern_when_matched_then_a_package_tag_needs_a_version(self):
         # The Job DSL discovers, and the pipeline builds, only the tags the pattern matches: a bare
