@@ -168,8 +168,17 @@ repositories:
     checks: [test, docker]
     credentials: [reportgenerator-license]
     rules: release
-  - id: mosaic-ui
-    checks: [lint-and-test, e2e, build-web, cli, linux, windows, android]
+  - id: mosaic-ui # its v* tag build is the release: installers, the APK, the CLI and the signed update manifest
+    checks: [lint-and-test, e2e, build-web, cli, linux, windows, android, drives] # drives: release branches only
+    releaseCredentials:
+      - mosaic-ui-android-keystore
+      - mosaic-ui-android-keystore-password
+      - mosaic-ui-android-key-alias
+      - mosaic-ui-android-key-password
+      - mosaic-ui-updater-private-key
+      - mosaic-ui-updater-private-key-password
+      - mosaic-ui-updater-public-key
+    release: owner-tag
     rules: release
   - id: reveal.js # a fork: its default branch is master
     checks: [codespell, build]

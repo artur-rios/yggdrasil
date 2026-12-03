@@ -10,11 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Mosaic's code repositories are checked.** `mosaic-api` (checks `test` and `docker`) and `mosaic-ui`
-  (`lint-and-test`, `e2e`, `build-web`, `cli`, `linux`, `windows` and `android`) are `repositories` entries with
-  the release branch rules, so Jenkins checks their foundation pull requests and every one after. Nothing of
-  theirs deploys yet: the `mosaic` system, with its environments, comes in a later change once their images
-  exist and their variables are set. `mosaic-ui`'s `drives` check runs on release branches only and is not
-  required.
+  (`lint-and-test`, `e2e`, `build-web`, `cli`, `linux`, `windows`, `android` and `drives`, which passes skipped
+  except on release branches) are `repositories` entries with the release branch rules, so Jenkins checks their
+  foundation pull requests and every one after. `mosaic-ui` is released by the owner's tag, like alexandria-ui
+  and orpheus: its desktop installers, APK, CLI and signed update manifest, with seven `mosaic-ui-*`
+  releaseCredentials (its Android keystore and the updater's key pair). Nothing of theirs deploys yet: the
+  `mosaic` system, with its environments, comes in a later change once their images exist and their variables
+  are set.
 
 ## [0.13.22] - 2026-12-02
 
