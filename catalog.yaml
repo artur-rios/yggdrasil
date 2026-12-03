@@ -166,6 +166,7 @@ repositories:
   # runs on release branches only, so it is not required here.
   - id: mosaic-api
     checks: [test, docker]
+    credentials: [reportgenerator-license]
     rules: release
   - id: mosaic-ui
     checks: [lint-and-test, e2e, build-web, cli, linux, windows, android]
