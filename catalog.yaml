@@ -160,6 +160,16 @@ repositories:
   - id: dotnet-libraries # the libraries' index; its site is the application dotnet-libraries-docs
     checks: [verify]
     rules: basic
+  # Mosaic's code, checked from its foundation on: the sync server and the app's workspace (the app, its web
+  # build and the CLI). Checks only until the `mosaic` system deploys them (IR-22 of mosaic-docs'
+  # Operations & Infrastructure Document); then they become its applications. mosaic-ui's `drives` check
+  # runs on release branches only, so it is not required here.
+  - id: mosaic-api
+    checks: [test, docker]
+    rules: release
+  - id: mosaic-ui
+    checks: [lint-and-test, e2e, build-web, cli, linux, windows, android]
+    rules: release
   - id: reveal.js # a fork: its default branch is master
     checks: [codespell, build]
     rules: basic

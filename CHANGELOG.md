@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Mosaic's code repositories are checked.** `mosaic-api` (checks `test` and `docker`) and `mosaic-ui`
+  (`lint-and-test`, `e2e`, `build-web`, `cli`, `linux`, `windows` and `android`) are `repositories` entries with
+  the release branch rules, so Jenkins checks their foundation pull requests and every one after. Nothing of
+  theirs deploys yet: the `mosaic` system, with its environments, comes in a later change once their images
+  exist and their variables are set. `mosaic-ui`'s `drives` check runs on release branches only and is not
+  required.
+
 ## [0.13.22] - 2026-12-02
 
 ### Added
