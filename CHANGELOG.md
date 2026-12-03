@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Upgrading PostgreSQL to a new major version.** `scripts/postgres-upgrade.sh upgrade <application>
+  <environment>` moves an environment's database to the major version the stacks run, inside its volume: it dumps
+  the old version's roles and databases, restores them into the new version's directory next to the old one,
+  compares each with what was dumped, and only then marks the directory upgraded; on any failure the environment
+  starts again on the old version. `remove-old` deletes the old data once the new version runs well.
+  [docs/hosts.md, section 10](docs/hosts.md#10-upgrading-postgresql) is the procedure.
+
+### Changed
+
+- **PostgreSQL 19.** The `db` services of `stacks/heimdall-api.proxy.yml` and `stacks/fortuna-api.proxy.yml` run
+  `postgres:19.0`, pinned by digest, instead of `postgres:18.6`. A guard in front of the image's entrypoint refuses to
+  start the new version's data of an upgrade that did not finish, as the image already refuses to initialise an
+  empty database next to the old version's data. **After the `git pull`, upgrade each environment before its next
+  deploy** ([docs/hosts.md, section 10](docs/hosts.md#10-upgrading-postgresql)).
+
 ## [0.13.22] - 2026-12-02
 
 ### Added

@@ -338,8 +338,9 @@ class EdgeTests(unittest.TestCase):
                   for stack in API_STACKS}
         self.assertEqual(len(images), 1, images)
         (image,) = images
-        # The major version the data was written by, pinned by digest: never a floating tag.
-        self.assertRegex(image, r"^postgres:18\.\d+@sha256:[0-9a-f]{64}$")
+        # The major version the data was written by, pinned by digest: never a floating tag. A new major version
+        # comes with scripts/postgres-upgrade.sh, which moves the data (test_postgres_upgrade.py).
+        self.assertRegex(image, r"^postgres:19\.\d+@sha256:[0-9a-f]{64}$")
 
     def test_given_an_api_overlay_when_read_then_its_database_needs_the_superuser_password(self):
         for stack in API_STACKS:

@@ -66,7 +66,32 @@ services:
       - traefik.http.services.fortuna-api-${YGG_ENVIRONMENT}.loadbalancer.server.port=8080
 
   db:
-    image: postgres:18.6@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    # The image keeps its data in /var/lib/postgresql/<major>/docker: the volume is the parent, so the data of a new
+    # major version sits next to the old one's. Guarded: on a volume that holds an older version's data and not this
+    # one's, the image would initialise an empty database next to it, and the application would start on that. It
+    # refuses instead, until scripts/postgres-upgrade.sh moved the data (docs/hosts.md, "Upgrading PostgreSQL"), which
+    # marks the new version's directory when it finished.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        older=""
+        for version in /var/lib/postgresql/*/docker/PG_VERSION; do
+          if [ -f "$$version" ] && [ "$$version" != "$$PGDATA/PG_VERSION" ]; then older="$$older $$version"; fi
+        done
+        if [ -n "$$older" ] && [ ! -f "$$PGDATA/PG_VERSION" ]; then
+          echo "db: this volume holds an older PostgreSQL's data ($$older) and none of this version's: move it with yggdrasil's scripts/postgres-upgrade.sh upgrade" >&2
+          exit 1
+        fi
+        if [ -n "$$older" ] && ! ls "$${PGDATA%/*}"/upgraded-from-* > /dev/null 2>&1; then
+          echo "db: this version's data comes from an upgrade that did not finish: run yggdrasil's scripts/postgres-upgrade.sh upgrade --retry" >&2
+          exit 1
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - db-guard
+    command: ["postgres"]
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in the env file}
