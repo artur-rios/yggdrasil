@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.24] - 2026-12-06
+
 ### Added
 
 - **heimdall-ui's billing build arguments.** The `heimdall-ui` stack passes `HEIMDALL_BILLING_PROVIDER` (empty,
@@ -1809,7 +1811,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.13.23...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.13.24...HEAD
+[0.13.24]: https://github.com/artur-rios/yggdrasil/compare/v0.13.23...v0.13.24
 [0.13.23]: https://github.com/artur-rios/yggdrasil/compare/v0.13.22...v0.13.23
 [0.13.22]: https://github.com/artur-rios/yggdrasil/compare/v0.13.21...v0.13.22
 [0.13.21]: https://github.com/artur-rios/yggdrasil/compare/v0.13.20...v0.13.21
