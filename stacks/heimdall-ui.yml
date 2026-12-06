@@ -14,7 +14,10 @@ services:
       args:
         # Required: the image refuses to build without it.
         HEIMDALL_API_BASE_URL: ${HEIMDALL_API_BASE_URL:?set HEIMDALL_API_BASE_URL in the env file}
+        HEIMDALL_BILLING_PROVIDER: ${HEIMDALL_BILLING_PROVIDER:-}
         HEIMDALL_GOOGLE_CLIENT_ID: ${HEIMDALL_GOOGLE_CLIENT_ID:-}
+        HEIMDALL_PADDLE_CLIENT_TOKEN: ${HEIMDALL_PADDLE_CLIENT_TOKEN:-}
+        HEIMDALL_PADDLE_ENVIRONMENT: ${HEIMDALL_PADDLE_ENVIRONMENT:-}
         HEIMDALL_SCOPE_ID: ${HEIMDALL_SCOPE_ID:-}
     image: heimdall-ui:${IMAGE_TAG:-latest}
     restart: unless-stopped
