@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **heimdall-ui's billing build arguments.** The `heimdall-ui` stack passes `HEIMDALL_BILLING_PROVIDER` (empty,
+  or `paddle`), `HEIMDALL_PADDLE_CLIENT_TOKEN` (Paddle's client-side token, public by design) and
+  `HEIMDALL_PADDLE_ENVIRONMENT` (`sandbox` or `production`) to its image build, all empty by default, so
+  heimdall-ui's checkout page can be set up per environment. The variables store masks a name ending in `TOKEN`
+  as a secret by default; for the client-side token set it with
+  `ygg vars set heimdall-ui@<env> HEIMDALL_PADDLE_CLIENT_TOKEN=<token> --no-secret` (it is rendered in clear
+  either way). The env examples list the three.
+
 ## [0.13.23] - 2026-12-03
 
 ### Added
