@@ -1279,7 +1279,7 @@ class RealCatalogTests(unittest.TestCase):
                     # names its own Dockerfile now: each builds the repository's.
                     self.assertNotIn("dockerfile", web.get("build", {}))
                     if web.pop("env_file", None) is not None:
-                        self.assertIn(app["id"], ("github-readme-stats", "personal-page"))
+                        self.assertIn(app["id"], ("github-readme-stats", "personal-page", "tech-craftsmen-company-page"))
                     # The docs index's proxy stack adds the router that redirects the docs host's root to it (decision 5
                     # of plan 5), as labels of its own: exactly these keys, and no other change to the template.
                     if app["id"] == "dotnet-libraries-docs" and name.endswith(".proxy.yml"):
@@ -1291,8 +1291,8 @@ class RealCatalogTests(unittest.TestCase):
                                          {f"traefik.http.middlewares.{root}.redirectregex.{key}" for key in
                                           ("regex", "replacement", "permanent")})
                         web["labels"] = [label for label in web["labels"] if label.split("=", 1)[0] not in added]
-                    # The personal page's proxy stack adds its contact form's limited route, as labels of its own.
-                    if app["id"] == "personal-page" and name.endswith(".proxy.yml"):
+                    # A site with a contact form adds the form's limited route to its proxy stack, as labels of its own.
+                    if app["id"] in ("personal-page", "tech-craftsmen-company-page") and name.endswith(".proxy.yml"):
                         contact = f"{app['id']}-${{YGG_ENVIRONMENT}}-contact"
                         added = {label.split("=", 1)[0] for label in web["labels"] if f".{contact}" in label.split("=", 1)[0]}
                         self.assertEqual(added, {f"traefik.http.routers.{contact}.{key}" for key in

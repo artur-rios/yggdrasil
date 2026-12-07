@@ -19,6 +19,8 @@ EXAMPLES = ROOT / "docs" / "examples" / "docker-desktop-and-vps" / "env"
 UI_STACKS = ("heimdall-ui.proxy.yml", "fortuna-ui.proxy.yml")
 API_STACKS = ("heimdall-api.proxy.yml", "fortuna-api.proxy.yml")
 INTERNAL_STACK = "hermes-api.proxy.yml"  # no public route, so no routers and no labels
+# The sites whose contact form posts to /api/contact: their stacks hand them their variables and limit that route.
+CONTACT_SITES = ("personal-page", "tech-craftsmen-company-page")
 
 AUTH = "traefik.http.routers.heimdall-api-${YGG_ENVIRONMENT}-auth"
 AUTH_LIMIT = "traefik.http.middlewares.heimdall-api-${YGG_ENVIRONMENT}-auth-limit"
@@ -93,29 +95,35 @@ class EdgeTests(unittest.TestCase):
                 for label in chains:
                     self.assertTrue(label.endswith(".middlewares=secure-headers-ui@file"), label)
 
-    def test_given_the_personal_page_when_its_stack_is_read_then_the_whole_env_file_reaches_it(self):
-        web = yaml.load((STACKS / "personal-page.yml").read_text(), Loader=ComposeLoader)["services"]["web"]
-        self.assertEqual(web["env_file"], "${APP_ENV_FILE:?APP_ENV_FILE is set by scripts/deploy.sh}")
+    def test_given_a_site_with_a_contact_form_when_its_stack_is_read_then_the_whole_env_file_reaches_it(self):
+        for site in CONTACT_SITES:
+            with self.subTest(site=site):
+                web = yaml.load((STACKS / f"{site}.yml").read_text(), Loader=ComposeLoader)["services"]["web"]
+                self.assertEqual(web["env_file"], "${APP_ENV_FILE:?APP_ENV_FILE is set by scripts/deploy.sh}")
 
     def test_given_the_contact_route_when_its_labels_are_read_then_it_is_limited_per_source(self):
-        limit = "traefik.http.middlewares.personal-page-${YGG_ENVIRONMENT}-contact-limit.ratelimit"
-        found = dict(label.split("=", 1) for label in labels("personal-page.proxy.yml"))
-        self.assertEqual(found[f"{limit}.average"], "1")
-        self.assertEqual(found[f"{limit}.period"], "10m")
-        self.assertEqual(found[f"{limit}.burst"], "3")
-        self.assertEqual(found[f"{limit}.sourcecriterion.ipstrategy.depth"], "1")
-        self.assertEqual(found[f"{limit}.sourcecriterion.ipstrategy.ipv6subnet"], "56")
+        for site in CONTACT_SITES:
+            with self.subTest(site=site):
+                limit = f"traefik.http.middlewares.{site}-${{YGG_ENVIRONMENT}}-contact-limit.ratelimit"
+                found = dict(label.split("=", 1) for label in labels(f"{site}.proxy.yml"))
+                self.assertEqual(found[f"{limit}.average"], "1")
+                self.assertEqual(found[f"{limit}.period"], "10m")
+                self.assertEqual(found[f"{limit}.burst"], "3")
+                self.assertEqual(found[f"{limit}.sourcecriterion.ipstrategy.depth"], "1")
+                self.assertEqual(found[f"{limit}.sourcecriterion.ipstrategy.ipv6subnet"], "56")
 
     def test_given_the_contact_route_when_its_labels_are_read_then_every_unsafe_method_goes_through_the_limit(self):
-        contact = "personal-page-${YGG_ENVIRONMENT}-contact"
-        self.assertEqual(rule("personal-page.proxy.yml", contact),
-                         "Host(`${YGG_PUBLIC_HOST:?YGG_PUBLIC_HOST is set by scripts/deploy.sh}`)"
-                         " && PathRegexp(`(?i)^/api/contact/?$`)" + SAFE_METHODS_EXCLUDED)
-        found = dict(label.split("=", 1) for label in labels("personal-page.proxy.yml"))
-        self.assertEqual(found[f"traefik.http.routers.{contact}.middlewares"],
-                         "secure-headers@file,personal-page-${YGG_ENVIRONMENT}-contact-limit")
-        self.assertEqual(found[f"traefik.http.routers.{contact}.service"], "personal-page-${YGG_ENVIRONMENT}")
-        self.assertEqual(found[f"traefik.http.routers.{contact}.entrypoints"], "websecure")
+        for site in CONTACT_SITES:
+            with self.subTest(site=site):
+                contact = f"{site}-${{YGG_ENVIRONMENT}}-contact"
+                self.assertEqual(rule(f"{site}.proxy.yml", contact),
+                                 "Host(`${YGG_PUBLIC_HOST:?YGG_PUBLIC_HOST is set by scripts/deploy.sh}`)"
+                                 " && PathRegexp(`(?i)^/api/contact/?$`)" + SAFE_METHODS_EXCLUDED)
+                found = dict(label.split("=", 1) for label in labels(f"{site}.proxy.yml"))
+                self.assertEqual(found[f"traefik.http.routers.{contact}.middlewares"],
+                                 f"secure-headers@file,{site}-${{YGG_ENVIRONMENT}}-contact-limit")
+                self.assertEqual(found[f"traefik.http.routers.{contact}.service"], f"{site}-${{YGG_ENVIRONMENT}}")
+                self.assertEqual(found[f"traefik.http.routers.{contact}.entrypoints"], "websecure")
 
     def internal_api(self):
         return yaml.load((STACKS / INTERNAL_STACK).read_text(), Loader=ComposeLoader)["services"]["api"]
@@ -289,7 +297,7 @@ class EdgeTests(unittest.TestCase):
                     limited.add(path.name)
                     with self.subTest(stack=path.name, limit=match[1]):
                         self.assertIn(f"{match[1]}.sourcecriterion.ipstrategy.depth=1", stack)
-        self.assertLessEqual({"heimdall-api.proxy.yml", "personal-page.proxy.yml"}, limited)
+        self.assertLessEqual({"heimdall-api.proxy.yml"} | {f"{site}.proxy.yml" for site in CONTACT_SITES}, limited)
 
     def test_given_the_heimdall_auth_rule_when_read_then_it_is_case_insensitive_covers_both_hosts_and_is_longer_than_same_origin_and_ui(self):
         auth = rule("heimdall-api.proxy.yml", "heimdall-api-${YGG_ENVIRONMENT}-auth")
@@ -338,8 +346,9 @@ class EdgeTests(unittest.TestCase):
                   for stack in API_STACKS}
         self.assertEqual(len(images), 1, images)
         (image,) = images
-        # The major version the data was written by, pinned by digest: never a floating tag.
-        self.assertRegex(image, r"^postgres:18\.\d+@sha256:[0-9a-f]{64}$")
+        # The major version the data was written by, pinned by digest: never a floating tag. A new major version
+        # comes with scripts/postgres-upgrade.sh, which moves the data (test_postgres_upgrade.py).
+        self.assertRegex(image, r"^postgres:19\.\d+@sha256:[0-9a-f]{64}$")
 
     def test_given_an_api_overlay_when_read_then_its_database_needs_the_superuser_password(self):
         for stack in API_STACKS:

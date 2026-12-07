@@ -7,6 +7,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-07
+
+### Added
+
+- **Upgrading PostgreSQL to a new major version.** `scripts/postgres-upgrade.sh upgrade <application>
+  <environment>` moves an environment's database to the major version the stacks run, inside its volume: it dumps
+  the old version's roles and databases, restores them into the new version's directory next to the old one,
+  compares each with what was dumped, and only then marks the directory upgraded; on any failure the environment
+  starts again on the old version. `remove-old` deletes the old data once the new version runs well.
+  [docs/hosts.md, section 10](docs/hosts.md#10-upgrading-postgresql) is the procedure.
+
+- **The company page's contact form.** tech-craftsmen-company-page's form now sends its messages through Hermes, as
+  personal-page's does. `stacks/tech-craftsmen-company-page.yml` hands the application's variables to the container,
+  and its `POST /api/contact` is limited per visitor as personal-page's is: 3 requests at once and one more every 10
+  minutes, counted by the address Cloudflare reports, an IPv6 caller by its /56.
+
+### Changed
+
+- **PostgreSQL 19.** The `db` services of `stacks/heimdall-api.proxy.yml` and `stacks/fortuna-api.proxy.yml` run
+  `postgres:19.0`, pinned by digest, instead of `postgres:18.6`. A guard in front of the image's entrypoint refuses to
+  start the new version's data of an upgrade that did not finish, as the image already refuses to initialise an
+  empty database next to the old version's data. **After the `git pull`, upgrade each environment before its next
+  deploy** ([docs/hosts.md, section 10](docs/hosts.md#10-upgrading-postgresql)).
+- **Renovate keeps the repositories on .NET 10.** The shared preset (`renovate/default.json`) no longer proposes a
+  major update for a NuGet package at 10.x, nor a move of the `mcr.microsoft.com/dotnet/*` images from 10.x to 11.
+  The .NET release train and the libraries built on it carry .NET's major version, and their 11.x targets only
+  `net11.0` or brings Microsoft.Extensions 11 in (EFCore.NamingConventions and Serilog.AspNetCore failed fortuna-api's
+  checks that way). Their 10.x minors and patches still come; coverlet, whose 10.x is its own, is left out. The rules
+  go when the repositories move to .NET 11.
+
+### Upgrading
+
+- A deploy of `tech-craftsmen-company-page` now needs its variables, as any application with an `env_file` does.
+  Before this release reaches a host, set them for each of its environments
+  (`ygg vars set tech-craftsmen-company-page@<environment> ...`: `HERMES_BASE_URL`, `HERMES_API_KEY`,
+  `CONTACT_OWNER_EMAIL`, `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY`, as its README lists them), or its deploys
+  fail. Hermes needs a client for the site in each environment's `hermes-api.env`, with a `fixed` recipient policy
+  that lists only `CONTACT_OWNER_EMAIL`. The running site is not affected, and a site released before the form
+  ignores the variables.
+
 ## [0.13.24] - 2026-12-06
 
 ### Added
@@ -1811,7 +1851,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.13.24...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/artur-rios/yggdrasil/compare/v0.13.24...v0.14.0
 [0.13.24]: https://github.com/artur-rios/yggdrasil/compare/v0.13.23...v0.13.24
 [0.13.23]: https://github.com/artur-rios/yggdrasil/compare/v0.13.22...v0.13.23
 [0.13.22]: https://github.com/artur-rios/yggdrasil/compare/v0.13.21...v0.13.22

@@ -27,6 +27,7 @@ installation has one of each.
 7. [Backups and restore](#7-backups-and-restore)
 8. [Adding an Application Server](#8-adding-an-application-server)
 9. [Upgrading a host from rootful Docker](#9-upgrading-a-host-from-rootful-docker)
+10. [Upgrading PostgreSQL](#10-upgrading-postgresql)
 
 ## 1. The two servers
 
@@ -1464,3 +1465,68 @@ downtime: the applications are off while you move their data.
    application (`ygg deploy <environment> <application>`, or Jenkins).
 8. **Clean up** the old engine once everything has run for a while: its data is still in `/var/lib/docker`,
    which is where a rollback would start.
+
+## 10. Upgrading PostgreSQL
+
+Each environment of heimdall-api and fortuna-api has its own PostgreSQL, the `db` service of
+[`stacks/heimdall-api.proxy.yml`](../stacks/heimdall-api.proxy.yml) and
+[`stacks/fortuna-api.proxy.yml`](../stacks/fortuna-api.proxy.yml), with its data in the volume
+`<application>-<environment>_db`. A new minor version (`19.0` to `19.1`) is only a new image: the next deploy runs it
+on the same data. A new **major** version cannot start on the old one's data: it is moved, environment by
+environment, by [`scripts/postgres-upgrade.sh`](../scripts/postgres-upgrade.sh), which names the two images it moves
+between.
+
+The image keeps its data in `/var/lib/postgresql/<major>/docker`, and the volume is mounted at the parent, so the
+new version's directory sits next to the old one's, which stays untouched until you remove it. On a volume that has
+the old version's data and none of its own, the new image refuses to start (rather than initialise an empty
+database the API would start on); the stacks' guard also refuses the new version's data of an upgrade that did not
+finish. So a deploy that comes before the upgrade leaves that environment's API unhealthy, never on an empty
+database: plan the upgrade right after the `git pull` that brings the new image, and expect each environment to be
+down for the minutes its dump and restore take.
+
+**1. Bring the new stacks**, as the admin: `cd /opt/yggdrasil && git pull`.
+
+**2. Upgrade each environment**, as `ygg`, production last:
+
+```bash
+scripts=/opt/yggdrasil/scripts
+for environment in development homologation production; do
+  for app in heimdall-api fortuna-api; do
+    "$scripts/postgres-upgrade.sh" upgrade "$app" "$environment" && ygg deploy "$environment" "$app" || break 2
+  done
+done
+```
+
+For each, `upgrade`:
+
+- stops the environment's running containers;
+- starts the old version on its data in a temporary container, and dumps the roles and each database with the new
+  version's client into `~/postgres-upgrade/<application>-<environment>.<time>/` (`700`, `ygg`'s alone);
+- initialises the new version's directory with the superuser's password from the store, `DB_SUPERUSER_PASSWORD`
+  (passed to `docker` by name from the environment, never on a command line), restores the roles and the databases,
+  and compares each, and the roles, with what was dumped;
+- then marks the directory as upgraded (`upgraded-from-<old major>`) and leaves the environment stopped.
+  `ygg deploy` starts it on the new version.
+
+When anything fails it says what, removes its temporary containers and starts the containers it stopped again, on the
+old version, as before. The new version's directory stays for a look (the differences are in the run's folder, as
+`<database>.diff`); `upgrade --retry` removes it and starts over. An environment already upgraded is left alone, so
+the loop can run again. The `postgres` database must hold no tables of its own: only roles and the other databases
+are moved, and `upgrade` refuses otherwise.
+
+**3. Check the applications**: `ygg env status`, the console, Grafana, and a sign-in on each.
+
+**4. Remove the old data**, once the environments have run well for some days, and after a nightly backup on the new
+version ([section 7](#7-backups-and-restore)):
+
+```bash
+"$scripts/postgres-upgrade.sh" remove-old <application> <environment>
+rm -r ~/postgres-upgrade/<application>-<environment>.*
+```
+
+Until then, going back is possible: revert the stacks' `db` image (and the guard) to the old version's, and deploy.
+The old data is as the upgrade left it, so whatever was written since is lost.
+
+**The next major version.** Set `FROM_MAJOR` and `FROM_IMAGE` in `scripts/postgres-upgrade.sh` to what the stacks
+run, `TO_MAJOR` and `TO_IMAGE` to the new image (pinned by digest, like the stacks), and the stacks' `db` image to
+`TO_IMAGE`: `test_postgres_upgrade.py` and `test_edge.py` check that they agree.

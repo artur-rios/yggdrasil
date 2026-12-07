@@ -145,7 +145,7 @@ production's. Stop them when you are done (below).
 Each API has its own PostgreSQL in every environment: the `db` service that
 [`stacks/heimdall-api.proxy.yml`](../../../stacks/heimdall-api.proxy.yml) and
 [`stacks/fortuna-api.proxy.yml`](../../../stacks/fortuna-api.proxy.yml) add to the repository's own Compose
-file (`postgres:18.6`, pinned by digest). It runs in `ygg`'s rootless engine like the API, with its data in
+file (`postgres:19.0`, pinned by digest). It runs in `ygg`'s rootless engine like the API, with its data in
 the volume `<application>-<environment>_db`, on the project's own network only: no port and no shared
 network, so development and homologation can never reach production's data, and no other application
 reaches any of it. The API reaches it as `DB_HOST=db`. The image's superuser, `postgres`, has the
@@ -179,7 +179,7 @@ openssl rand -base64 32 | ygg vars set heimdall-api@development DB_SUPERUSER_PAS
 docker volume create --label com.docker.compose.project=heimdall-api-development --label com.docker.compose.volume=db heimdall-api-development_db
 envfile=$(mktemp ~/db.XXXXXX)
 printf 'POSTGRES_PASSWORD=%s\n' "$(ygg vars get heimdall-api@development DB_SUPERUSER_PASSWORD --reveal)" > "$envfile"
-docker run -d --name ygg-new-db --env-file "$envfile" -v heimdall-api-development_db:/var/lib/postgresql postgres:18.6@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6
+docker run -d --name ygg-new-db --env-file "$envfile" -v heimdall-api-development_db:/var/lib/postgresql postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 rm "$envfile"
 until docker exec ygg-new-db pg_isready -q -U postgres --host 127.0.0.1; do sleep 2; done
 ```
