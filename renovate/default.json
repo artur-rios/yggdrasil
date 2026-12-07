@@ -21,6 +21,22 @@
       "allowedVersions": "/^([0-9]|10)\\./"
     },
     {
+      "description": "No move to .NET 11, nor any update that brings it in, until the repositories move to it: remove this rule, the next one and the one above with the target framework. The packages of the .NET release train carry its major version (Microsoft.Extensions.*, ASP.NET Core, EF Core, the SDK in global.json, dotnet-ef in dotnet-tools.json), and so do the libraries built on it (Npgsql, EFCore.NamingConventions, Serilog.AspNetCore and its Serilog.Extensions.*). Their 11.x either targets net11.0 only (NU1202: EFCore.NamingConventions, fortuna-api #288) or depends on Microsoft.Extensions.* 11.x, which a repository that pins those at 10.x refuses as a downgrade (Serilog.AspNetCore, fortuna-api #289). Renovate cannot read a package's target frameworks or dependencies, so this goes by that convention: a NuGet package at 10.x gets no major update, while its 10.x minors and patches still come. A package from 9.x or older is not covered: the rule above holds the ones that jump straight to 11. coverlet numbers its versions on its own (coverlet.collector is at 10.x) and is left out.",
+      "matchManagers": ["nuget"],
+      "matchPackageNames": ["!coverlet.*"],
+      "matchCurrentVersion": "/^10\\./",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The same for the .NET images (the SDK and the ASP.NET Core runtime, pinned in yggdrasil.yml and the Dockerfiles): a 10.x tag gets no move to 11.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mcr.microsoft.com/dotnet/**"],
+      "matchCurrentVersion": "/^10\\./",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "matchManagers": ["nuget"],
       "matchPackageNames": ["ArturRios.*"],
       "groupName": "arturrios"
