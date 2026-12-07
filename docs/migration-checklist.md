@@ -77,6 +77,8 @@ nearly every clone dirty; Windows git does not.
 | maestro | ci | plain | branch-policy.yml/branch-policy on ubuntu-latest goes (branch-policy)<br>ci.yml/analyze-test calls verify.yml (judged there)<br>ci.yml/windows-platform on windows-2025 stays (Actions)<br>ci.yml/linux-platform on ubuntu-24.04 → check linux-platform<br>release.yml/validate-release on ubuntu-24.04 → release (release.build)<br>release.yml/verify calls verify.yml (judged there)<br>release.yml/windows-package on windows-2025 stays (Actions)<br>release.yml/linux-package on ubuntu-24.04 → release (release.build)<br>release.yml/release on ubuntu-24.04 → release (release.build)<br>verify.yml/analyze-test on ubuntu-24.04 → check analyze-test | `MAESTRO_RELEASE_PUBLIC_KEY_BASE64`, `MAESTRO_RELEASE_SECRET_KEY_BASE64` | none | pub, github-actions → goes (dependabot) | release | clean (develop) |  | `feature/move-to-forgejo`@6de8636 | 2026-10-28 |
 | maestro-cli | ci | plain | yggdrasil.yml/lint on jenkins → check lint<br>yggdrasil.yml/build on jenkins → check build |  | none |  | basic | clean (main) | Given a pipeline on Jenkins on 2026-11-13 (it had no checks): `lint` and `build`, its own checks |  |  |
 | ml-accounting-reconciliation | ci, site | plain | yggdrasil.yml/lint on jenkins → check lint<br>yggdrasil.yml/build on jenkins → check build<br>yggdrasil.yml/site on jenkins → check site |  | none |  | basic | clean (main) | Given a pipeline on Jenkins on 2026-11-13 (it had no checks): `lint` and `build`, its own checks. Its study site, the application ml-accounting-reconciliation-docs, added on 2026-12-02 with the check `site` (the site's image) |  |  |
+| mosaic-api | ci | not on GitHub Actions | yggdrasil.yml/test on jenkins → check test<br>yggdrasil.yml/docker on jenkins → check docker | `REPORTGENERATOR_LICENSE` | none | none | release |  | Created on Forgejo after the move for Mosaic's foundation (mosaic-docs#1): it had no GitHub workflows, so its jobs are its own checks. The release model because mosaic-docs' Development Workflow Document protects `develop` and `main`; a repositories entry until the `mosaic` system deploys it |  |  |
+| mosaic-ui | ci | not on GitHub Actions | yggdrasil.yml/lint-and-test on jenkins → check lint-and-test<br>yggdrasil.yml/e2e on jenkins → check e2e<br>yggdrasil.yml/build-web on jenkins → check build-web<br>yggdrasil.yml/cli on jenkins → check cli<br>yggdrasil.yml/linux on jenkins → check linux<br>yggdrasil.yml/windows on jenkins → check windows<br>yggdrasil.yml/android on jenkins → check android<br>yggdrasil.yml/drives on jenkins → check drives | `KEYSTORE_BASE64`<br>`MOSAIC_UI_KEYSTORE_PASSWORD`<br>`MOSAIC_UI_KEY_ALIAS`<br>`MOSAIC_UI_KEY_PASSWORD`<br>`TAURI_SIGNING_PRIVATE_KEY`<br>`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`<br>`MOSAIC_UPDATER_PUBLIC_KEY` | none | none | release |  | Created on Forgejo after the move for Mosaic's foundation (mosaic-docs#1): it had no GitHub workflows, so its jobs are its own checks. The release model because mosaic-docs' Development Workflow Document protects `develop` and `main`; a repositories entry until the `mosaic` system deploys it. Its `drives` check passes, skipped, everywhere but on release branches. Released by the owner's tag like alexandria-ui and orpheus (its desktop installers, APK, CLI and update manifest), with its signing keys as releaseCredentials |  |  |
 | orpheus | ci, site | plain | branch-policy.yml/branch-policy on ubuntu-latest goes (branch-policy)<br>docs.yml/build on ubuntu-latest goes (Pages)<br>docs.yml/deploy on ubuntu-latest goes (Pages)<br>release.yml/version on ubuntu-latest → release (release.build)<br>release.yml/linux on ubuntu-latest → release (release.build)<br>release.yml/windows on windows-latest stays (Actions)<br>release.yml/release on ubuntu-latest → release (release.build)<br>verify.yml/linux on ubuntu-latest → check linux<br>verify.yml/windows on windows-latest stays (Actions) | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Pages | pub, github-actions → goes (dependabot) | release | clean (develop) |  | `feature/move-to-forgejo`@96a3767 | 2026-10-27 |
 | personal-blog | site (Vercel) | plain | yggdrasil.yml/lint on jenkins → check lint<br>yggdrasil.yml/build on jenkins → check build |  | Vercel |  | basic | clean (main) | Given a pipeline on Jenkins on 2026-11-13 (it had no checks): `lint` and `build`, its own checks | `feature/move-to-forgejo`@1092020 | 2026-10-27 |
 | personal-blog-comments | ci | plain | yggdrasil.yml/lint on jenkins → check lint |  | none |  | basic | clean (main) | Given a pipeline on Jenkins on 2026-11-13 (it had no checks): `lint`, its own check |  |  |
@@ -267,6 +269,16 @@ and macOS jobs, by the name GitHub reports). `scripts/test_catalog.py` checks th
 | ml-accounting-reconciliation | `yggdrasil.yml/lint on jenkins` | check `lint` |
 | ml-accounting-reconciliation | `yggdrasil.yml/build on jenkins` | check `build` |
 | ml-accounting-reconciliation | `yggdrasil.yml/site on jenkins` | check `site` (the study site's image, the application ml-accounting-reconciliation-docs) |
+| mosaic-api | `yggdrasil.yml/test on jenkins` | check `test` |
+| mosaic-api | `yggdrasil.yml/docker on jenkins` | check `docker` |
+| mosaic-ui | `yggdrasil.yml/lint-and-test on jenkins` | check `lint-and-test` |
+| mosaic-ui | `yggdrasil.yml/e2e on jenkins` | check `e2e` |
+| mosaic-ui | `yggdrasil.yml/build-web on jenkins` | check `build-web` |
+| mosaic-ui | `yggdrasil.yml/cli on jenkins` | check `cli` |
+| mosaic-ui | `yggdrasil.yml/linux on jenkins` | check `linux` |
+| mosaic-ui | `yggdrasil.yml/windows on jenkins` | check `windows` |
+| mosaic-ui | `yggdrasil.yml/android on jenkins` | check `android` |
+| mosaic-ui | `yggdrasil.yml/drives on jenkins` | check `drives` |
 | orpheus | `release.yml/windows on windows-latest` | release.windows |
 | orpheus | `verify.yml/linux on ubuntu-latest` | check `linux` (GitHub: `Linux and Android`) |
 | orpheus | `verify.yml/windows on windows-latest` | actionsCheck `Windows and the installer` |
@@ -357,6 +369,14 @@ secret goes away with what used it. docs/hosts.md lists the credentials to creat
 | heimdall-ui | `HEIMDALL_UI_KEY_PASSWORD` | releaseCredential `heimdall-ui-android-key-password` |
 | maestro | `MAESTRO_RELEASE_PUBLIC_KEY_BASE64` | releaseCredential `maestro-signing-public-key` (the Windows package keeps its GitHub secret) |
 | maestro | `MAESTRO_RELEASE_SECRET_KEY_BASE64` | releaseCredential `maestro-signing-key` |
+| mosaic-api | `REPORTGENERATOR_LICENSE` | credential `reportgenerator-license` |
+| mosaic-ui | `KEYSTORE_BASE64` | releaseCredential `mosaic-ui-android-keystore` |
+| mosaic-ui | `MOSAIC_UI_KEYSTORE_PASSWORD` | releaseCredential `mosaic-ui-android-keystore-password` |
+| mosaic-ui | `MOSAIC_UI_KEY_ALIAS` | releaseCredential `mosaic-ui-android-key-alias` |
+| mosaic-ui | `MOSAIC_UI_KEY_PASSWORD` | releaseCredential `mosaic-ui-android-key-password` |
+| mosaic-ui | `TAURI_SIGNING_PRIVATE_KEY` | releaseCredential `mosaic-ui-updater-private-key` |
+| mosaic-ui | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | releaseCredential `mosaic-ui-updater-private-key-password` |
+| mosaic-ui | `MOSAIC_UPDATER_PUBLIC_KEY` | releaseCredential `mosaic-ui-updater-public-key` |
 | orpheus | `ANDROID_KEYSTORE_BASE64` | releaseCredential `orpheus-android-keystore` |
 | orpheus | `ANDROID_KEYSTORE_PASSWORD` | releaseCredential `orpheus-android-keystore-password` |
 | orpheus | `ANDROID_KEY_ALIAS` | releaseCredential `orpheus-android-key-alias` |

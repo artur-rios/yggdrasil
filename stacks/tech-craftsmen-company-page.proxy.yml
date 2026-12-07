@@ -20,6 +20,18 @@ services:
       - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-apex.redirectregex.regex=^https?://[^/]+(.*)
       - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-apex.redirectregex.replacement=https://${YGG_PUBLIC_HOST}$${1}
       - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-apex.redirectregex.permanent=true
+      # The contact form's route, limited per source as personal-page's is (its proxy stack explains each label): a
+      # public form must not be able to use up the mail quota. 3 at once, then one more every 10 minutes, counted by
+      # the visitor Cloudflare reports, an IPv6 caller by its /56.
+      - traefik.http.routers.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact.rule=Host(`${YGG_PUBLIC_HOST:?YGG_PUBLIC_HOST is set by scripts/deploy.sh}`) && PathRegexp(`(?i)^/api/contact/?$`) && !Method(`GET`) && !Method(`HEAD`) && !Method(`OPTIONS`)
+      - traefik.http.routers.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact.entrypoints=websecure
+      - traefik.http.routers.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact.middlewares=secure-headers@file,tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact-limit
+      - traefik.http.routers.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact.service=tech-craftsmen-company-page-${YGG_ENVIRONMENT}
+      - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact-limit.ratelimit.average=1
+      - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact-limit.ratelimit.period=10m
+      - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact-limit.ratelimit.burst=3
+      - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact-limit.ratelimit.sourcecriterion.ipstrategy.depth=1
+      - traefik.http.middlewares.tech-craftsmen-company-page-${YGG_ENVIRONMENT}-contact-limit.ratelimit.sourcecriterion.ipstrategy.ipv6subnet=56
       - traefik.http.services.tech-craftsmen-company-page-${YGG_ENVIRONMENT}.loadbalancer.server.port=8080
 
 networks:
