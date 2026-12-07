@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **The company page's contact form.** tech-craftsmen-company-page's form now sends its messages through Hermes, as
+  personal-page's does. `stacks/tech-craftsmen-company-page.yml` hands the application's variables to the container,
+  and its `POST /api/contact` is limited per visitor as personal-page's is: 3 requests at once and one more every 10
+  minutes, counted by the address Cloudflare reports, an IPv6 caller by its /56.
+
+### Upgrading
+
+- A deploy of `tech-craftsmen-company-page` now needs its variables, as any application with an `env_file` does.
+  Before this release reaches a host, set them for each of its environments
+  (`ygg vars set tech-craftsmen-company-page@<environment> ...`: `HERMES_BASE_URL`, `HERMES_API_KEY`,
+  `CONTACT_OWNER_EMAIL`, `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY`, as its README lists them), or its deploys
+  fail. Hermes needs a client for the site in each environment's `hermes-api.env`, with a `fixed` recipient policy
+  that lists only `CONTACT_OWNER_EMAIL`. The running site is not affected, and a site released before the form
+  ignores the variables.
+
 ## [0.13.24] - 2026-12-06
 
 ### Added
