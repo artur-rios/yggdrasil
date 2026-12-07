@@ -28,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   start the new version's data of an upgrade that did not finish, as the image already refuses to initialise an
   empty database next to the old version's data. **After the `git pull`, upgrade each environment before its next
   deploy** ([docs/hosts.md, section 10](docs/hosts.md#10-upgrading-postgresql)).
+- **Renovate keeps the repositories on .NET 10.** The shared preset (`renovate/default.json`) no longer proposes a
+  major update for a NuGet package at 10.x, nor a move of the `mcr.microsoft.com/dotnet/*` images from 10.x to 11.
+  The .NET release train and the libraries built on it carry .NET's major version, and their 11.x targets only
+  `net11.0` or brings Microsoft.Extensions 11 in (EFCore.NamingConventions and Serilog.AspNetCore failed fortuna-api's
+  checks that way). Their 10.x minors and patches still come; coverlet, whose 10.x is its own, is left out. The rules
+  go when the repositories move to .NET 11.
 
 ### Upgrading
 
