@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- catalog.yaml. Everything else the service needs ships with ASP.NET Core. -->
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
   <!-- Test-only packages. -->
   <ItemGroup>
