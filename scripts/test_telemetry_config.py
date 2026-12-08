@@ -440,6 +440,13 @@ class SettingsTests(TelemetryTestCase):
             mode = stat.S_IMODE(path.stat().st_mode)
             self.assertEqual(mode, 0o755 if path.is_dir() else 0o644, path)
 
+    def test_given_a_render_when_written_then_grafana_finds_every_provisioning_directory_it_reads(self):
+        # The tree replaces the image's /etc/grafana/provisioning, and Grafana 12.1 logs an error at every start
+        # for a missing plugins directory (seen live), though nothing is provisioned there.
+        rendered = self.render(DOMAIN)
+        for name in ("datasources", "dashboards", "alerting", "plugins"):
+            self.assertTrue((rendered.root / "grafana/provisioning" / name).is_dir(), name)
+
 
 class TelegramTests(TelemetryTestCase):
     def test_given_telegram_when_rendered_then_the_contact_point_reads_the_token_from_the_environment_and_policies_group_and_repeat(self):

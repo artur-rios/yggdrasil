@@ -11,6 +11,7 @@ DIR must be new or empty; it gets:
     grafana/provisioning/dashboards/yggdrasil.yml      the provider of grafana/dashboards, folder yggdrasil
     grafana/provisioning/alerting/rules.yml            the alert rules this host evaluates
     grafana/provisioning/alerting/{contact-points,policies,templates}.yml   only with Telegram
+    grafana/provisioning/plugins/                      empty: Grafana reads it at every start
     grafana/dashboards/*.json                          --dashboards' files, the server variable filled
     prometheus/watchdog.json                           the watchdog job's targets (file_sd)
     textfile/users.prom                                yggdrasil_user_info: which uid is which user
@@ -623,7 +624,9 @@ def write(out: pathlib.Path, files: dict[str, str]) -> None:
     """The tree under out (new or empty): directories 755, files 644, whatever the umask."""
     if out.exists() and any(out.iterdir()):
         raise SettingsError(f"{out} is not empty: render into a new directory")
-    directories = {out, out / "grafana/dashboards"}
+    # The tree replaces the image's provisioning directory: Grafana logs an error at every start for a
+    # missing plugins directory, though nothing is provisioned there.
+    directories = {out, out / "grafana/dashboards", out / "grafana/provisioning/plugins"}
     for path in files:
         parent = (out / path).parent
         while parent != out:
