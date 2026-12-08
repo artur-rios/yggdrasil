@@ -1,0 +1,326 @@
+{
+  "id": null,
+  "uid": "yggdrasil-logs",
+  "title": "Logs",
+  "tags": [
+    "yggdrasil"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "links": [
+    {
+      "title": "Overview",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-overview/overview?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Servers",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-servers/servers?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Application errors",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-errors/errors?${server:queryparam}&${environment:queryparam}&${application:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "server",
+        "label": "Server",
+        "type": "custom",
+        "query": "",
+        "options": [],
+        "current": {},
+        "multi": false,
+        "includeAll": false,
+        "hide": 0,
+        "skipUrlSync": false
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki-${server}"
+        },
+        "query": {
+          "label": "environment",
+          "refId": "LokiVariableQueryEditor-environment",
+          "stream": "",
+          "type": 1
+        },
+        "definition": "environment",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false
+      },
+      {
+        "name": "application",
+        "label": "Application",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki-${server}"
+        },
+        "query": {
+          "label": "stack",
+          "refId": "LokiVariableQueryEditor-application",
+          "stream": "",
+          "type": 1
+        },
+        "definition": "stack",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false,
+        "regex": "/^(.+?)(?:-(?:__ENVIRONMENTS__))?$/"
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki-${server}"
+        },
+        "query": {
+          "label": "service",
+          "refId": "LokiVariableQueryEditor-service",
+          "stream": "",
+          "type": 1
+        },
+        "definition": "service",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false
+      },
+      {
+        "name": "level",
+        "label": "Level",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki-${server}"
+        },
+        "query": {
+          "label": "level",
+          "refId": "LokiVariableQueryEditor-level",
+          "stream": "",
+          "type": 1
+        },
+        "definition": "level",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false
+      },
+      {
+        "name": "search",
+        "label": "Search",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ],
+        "hide": 0,
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Volume by level",
+      "description": "Lines per interval, by the level the stack logged (unknown: no level in the line).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (level) (label_replace(count_over_time({container=~\".+\",environment=~\"$environment\",service=~\"$service\",stack=~\"$application(-(__ENVIRONMENTS__))?\",level=~\"$level\"} |~ \"(?i)$search\"[$__auto]), \"level\", \"unknown\", \"level\", \"\"))",
+          "legendFormat": "{{level}}",
+          "refId": "A",
+          "queryType": "range"
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 1,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-${server}"
+          },
+          "editorMode": "code",
+          "expr": "{container=~\".+\",environment=~\"$environment\",service=~\"$service\",stack=~\"$application(-(__ENVIRONMENTS__))?\",level=~\"$level\"} |~ \"(?i)$search\"",
+          "legendFormat": "",
+          "refId": "A",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 20,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      }
+    }
+  ]
+}

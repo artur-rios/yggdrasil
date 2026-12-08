@@ -1,0 +1,722 @@
+{
+  "id": null,
+  "uid": "yggdrasil-overview",
+  "title": "Overview",
+  "tags": [
+    "yggdrasil"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "links": [
+    {
+      "title": "Servers",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-servers/servers?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Application errors",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-errors/errors?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Logs",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "server",
+        "label": "Server",
+        "type": "custom",
+        "query": "",
+        "options": [],
+        "current": {},
+        "multi": true,
+        "includeAll": false,
+        "hide": 0,
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "alertlist",
+      "title": "Alerts firing and pending (both servers)",
+      "description": "Grafana's alerts, evaluated here for every server. Resolved ones leave the list.",
+      "options": {
+        "alertInstanceLabelFilter": "",
+        "alertName": "",
+        "dashboardAlerts": false,
+        "groupBy": [],
+        "groupMode": "default",
+        "maxItems": 20,
+        "sortOrder": 1,
+        "viewMode": "list",
+        "showInstances": true,
+        "stateFilter": {
+          "error": true,
+          "firing": true,
+          "noData": false,
+          "normal": false,
+          "pending": true
+        }
+      },
+      "id": 1,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "row",
+      "title": "${server:text}",
+      "collapsed": false,
+      "panels": [],
+      "repeat": "server",
+      "id": 2,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      }
+    },
+    {
+      "type": "stat",
+      "title": "CPU",
+      "description": "The whole machine, all modes but idle, over 5 minutes. The CPU alert fires above 90% for 15 minutes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Servers",
+          "url": "/d/yggdrasil-servers/servers?${server:queryparam}&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Memory used",
+      "description": "The memory alert fires when less than 10% is available for 10 minutes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Servers",
+          "url": "/d/yggdrasil-servers/servers?${server:queryparam}&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Fullest filesystem",
+      "description": "Real filesystems only. The disk alert fires above 85% for 15 minutes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "max(100 * (1 - node_filesystem_avail_bytes{fstype=~\"ext[234]|xfs|btrfs|zfs|vfat\",mountpoint!~\"/(dev|proc|sys|run|snap|var/lib/docker|var/lib/containers)(/.*)?|/home/[^/]+/[.]local/share/docker(/.*)?|/etc/(hostname|hosts|resolv[.]conf)|/textfile\"} / node_filesystem_size_bytes{fstype=~\"ext[234]|xfs|btrfs|zfs|vfat\",mountpoint!~\"/(dev|proc|sys|run|snap|var/lib/docker|var/lib/containers)(/.*)?|/home/[^/]+/[.]local/share/docker(/.*)?|/etc/(hostname|hosts|resolv[.]conf)|/textfile\"}))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Servers",
+          "url": "/d/yggdrasil-servers/servers?${server:queryparam}&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Load per CPU (1 minute)",
+      "description": "node_load1 divided by the number of CPUs: 1 is every CPU busy.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "node_load1 / count(count by (cpu) (node_cpu_seconds_total{mode=\"idle\"}))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Servers",
+          "url": "/d/yggdrasil-servers/servers?${server:queryparam}&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 1.2
+              }
+            ]
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 9
+      }
+    },
+    {
+      "type": "table",
+      "title": "Production applications",
+      "description": "The status API's view of every production application and platform component.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "yggdrasil_application_status{on_demand=\"false\",environment=~\"__PRODUCTION__\"} == 1 or yggdrasil_application_status{kind=\"platform\"} == 1",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "links": [
+        {
+          "title": "Application errors",
+          "url": "/d/yggdrasil-errors/errors?${server:queryparam}&${__url_time_range}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "on_demand": true,
+              "kind": true,
+              "system": true
+            },
+            "indexByName": {
+              "app": 0,
+              "environment": 1,
+              "status": 2
+            },
+            "renameByName": {
+              "app": "Application",
+              "environment": "Environment",
+              "status": "Status"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "up": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "degraded": {
+                        "color": "yellow",
+                        "index": 1
+                      },
+                      "down": {
+                        "color": "red",
+                        "index": 2
+                      },
+                      "not_deployed": {
+                        "color": "text",
+                        "index": 3
+                      },
+                      "unknown": {
+                        "color": "orange",
+                        "index": 4
+                      },
+                      "stopped": {
+                        "color": "blue",
+                        "index": 5
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Status",
+            "desc": true
+          }
+        ]
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 9,
+        "w": 10,
+        "x": 0,
+        "y": 13
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "5xx rate (production)",
+      "description": "Requests answered 5xx by Traefik, per second.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (app, environment) (label_replace(label_replace(rate(traefik_router_requests_total{code=~\"5..\",router=~\"(.+)-(__PRODUCTION__)(-[a-z0-9-]+)?@docker\"}[$__rate_interval]), \"app\", \"$1\", \"router\", \"(.+)-(__PRODUCTION__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__PRODUCTION__)(-[a-z0-9-]+)?@docker\"))",
+          "legendFormat": "{{app}} {{environment}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Application errors",
+          "url": "/d/yggdrasil-errors/errors?${server:queryparam}&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "h": 9,
+        "w": 7,
+        "x": 10,
+        "y": 13
+      }
+    },
+    {
+      "type": "table",
+      "title": "Error log lines, last hour (production)",
+      "description": "Lines whose level is error, fatal or critical, as the error-log alert counts them.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (stack, environment) (count_over_time({environment=~\"__PRODUCTION__\",level=~\"(?i)(error|fatal|critical)\"}[1h]))",
+          "legendFormat": "",
+          "refId": "A",
+          "queryType": "instant"
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "stack": 0,
+              "environment": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "stack": "Stack",
+              "environment": "Environment",
+              "Value": "Error lines"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Error lines"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Error lines",
+            "desc": true
+          }
+        ]
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 9,
+        "w": 7,
+        "x": 17,
+        "y": 13
+      }
+    }
+  ]
+}

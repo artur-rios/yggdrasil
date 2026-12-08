@@ -1,0 +1,598 @@
+{
+  "id": null,
+  "uid": "yggdrasil-errors",
+  "title": "Application errors",
+  "tags": [
+    "yggdrasil"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "links": [
+    {
+      "title": "Overview",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-overview/overview?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Servers",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-servers/servers?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Logs",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "server",
+        "label": "Server",
+        "type": "custom",
+        "query": "",
+        "options": [],
+        "current": {},
+        "multi": false,
+        "includeAll": false,
+        "hide": 0,
+        "skipUrlSync": false
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-${server}"
+        },
+        "query": {
+          "qryType": 1,
+          "query": "label_values(yggdrasil_application_status{environment!=\"\"}, environment)",
+          "refId": "PrometheusVariableQueryEditor-environment"
+        },
+        "definition": "label_values(yggdrasil_application_status{environment!=\"\"}, environment)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": "__ENVIRONMENTS__",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false
+      },
+      {
+        "name": "application",
+        "label": "Application",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-${server}"
+        },
+        "query": {
+          "qryType": 1,
+          "query": "label_values(yggdrasil_application_status, app)",
+          "refId": "PrometheusVariableQueryEditor-application"
+        },
+        "definition": "label_values(yggdrasil_application_status, app)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Request rate",
+      "description": "Requests Traefik routed, per application and environment (router <app>-<env>[-suffix]).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (app, environment) (label_replace(label_replace(rate(traefik_router_requests_total{router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[$__rate_interval]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"))",
+          "legendFormat": "{{app}} {{environment}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 1,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "5xx rate",
+      "description": "Requests answered 5xx.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (app, environment) (label_replace(label_replace(rate(traefik_router_requests_total{code=~\"5..\",router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[$__rate_interval]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"))",
+          "legendFormat": "{{app}} {{environment}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "5xx ratio",
+      "description": "Share of requests answered 5xx. The alert fires above 5% over 10 minutes, from 20 requests.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "100 * sum by (app, environment) (label_replace(label_replace(rate(traefik_router_requests_total{code=~\"5..\",router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[$__rate_interval]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\")) / sum by (app, environment) (label_replace(label_replace(rate(traefik_router_requests_total{router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[$__rate_interval]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"))",
+          "legendFormat": "{{app}} {{environment}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 5
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      }
+    },
+    {
+      "type": "table",
+      "title": "Application status",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "yggdrasil_application_status{app=~\"$application\",environment=~\"$environment\"} == 1",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "on_demand": true,
+              "kind": true,
+              "system": true
+            },
+            "indexByName": {
+              "app": 0,
+              "environment": 1,
+              "status": 2
+            },
+            "renameByName": {
+              "app": "Application",
+              "environment": "Environment",
+              "status": "Status"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "up": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "degraded": {
+                        "color": "yellow",
+                        "index": 1
+                      },
+                      "down": {
+                        "color": "red",
+                        "index": 2
+                      },
+                      "not_deployed": {
+                        "color": "text",
+                        "index": 3
+                      },
+                      "unknown": {
+                        "color": "orange",
+                        "index": 4
+                      },
+                      "stopped": {
+                        "color": "blue",
+                        "index": 5
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Status",
+            "desc": true
+          }
+        ]
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Error log lines per stack",
+      "description": "Lines whose level is error, fatal or critical.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (stack) (count_over_time({environment=~\"$environment\",stack=~\"($application)-($environment)\",level=~\"(?i)(error|fatal|critical)\"}[$__auto]))",
+          "legendFormat": "{{stack}}",
+          "refId": "A",
+          "queryType": "range"
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 8,
+        "y": 8
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Error log lines",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-${server}"
+      },
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-${server}"
+          },
+          "editorMode": "code",
+          "expr": "{environment=~\"$environment\",stack=~\"($application)-($environment)\",level=~\"(?i)(error|fatal|critical)\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      }
+    }
+  ]
+}

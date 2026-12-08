@@ -1,0 +1,1147 @@
+{
+  "id": null,
+  "uid": "yggdrasil-servers",
+  "title": "Servers",
+  "tags": [
+    "yggdrasil"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "links": [
+    {
+      "title": "Overview",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-overview/overview?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Application errors",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-errors/errors?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Logs",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "server",
+        "label": "Server",
+        "type": "custom",
+        "query": "",
+        "options": [],
+        "current": {},
+        "multi": true,
+        "includeAll": false,
+        "hide": 0,
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "${server:text}",
+      "collapsed": false,
+      "panels": [],
+      "repeat": "server",
+      "id": 1,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU by mode",
+      "description": "Percent of all CPUs, idle left out.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "100 * sum by (mode) (rate(node_cpu_seconds_total{mode!=\"idle\"}[$__rate_interval])) / count(node_cpu_seconds_total{mode=\"idle\"})",
+          "legendFormat": "{{mode}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Memory",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
+          "legendFormat": "used",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "node_memory_MemAvailable_bytes",
+          "legendFormat": "available",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "node_memory_SwapTotal_bytes - node_memory_SwapFree_bytes",
+          "legendFormat": "swap used",
+          "refId": "C",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk space used per filesystem",
+      "description": "Real filesystems only (the disk alert's selector). The alert fires above 85%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "100 * (1 - node_filesystem_avail_bytes{fstype=~\"ext[234]|xfs|btrfs|zfs|vfat\",mountpoint!~\"/(dev|proc|sys|run|snap|var/lib/docker|var/lib/containers)(/.*)?|/home/[^/]+/[.]local/share/docker(/.*)?|/etc/(hostname|hosts|resolv[.]conf)|/textfile\"} / node_filesystem_size_bytes{fstype=~\"ext[234]|xfs|btrfs|zfs|vfat\",mountpoint!~\"/(dev|proc|sys|run|snap|var/lib/docker|var/lib/containers)(/.*)?|/home/[^/]+/[.]local/share/docker(/.*)?|/etc/(hostname|hosts|resolv[.]conf)|/textfile\"})",
+          "legendFormat": "{{mountpoint}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk I/O",
+      "description": "Reads above zero, writes below.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (device) (rate(node_disk_read_bytes_total[$__rate_interval]))",
+          "legendFormat": "{{device}} read",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "-sum by (device) (rate(node_disk_written_bytes_total[$__rate_interval]))",
+          "legendFormat": "{{device}} write",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Network",
+      "description": "Received above zero, transmitted below.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (device) (rate(node_network_receive_bytes_total{device!=\"lo\"}[$__rate_interval]))",
+          "legendFormat": "{{device}} in",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "-sum by (device) (rate(node_network_transmit_bytes_total{device!=\"lo\"}[$__rate_interval]))",
+          "legendFormat": "{{device}} out",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "node_load1",
+          "legendFormat": "1 minute",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "node_load5",
+          "legendFormat": "5 minutes",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "node_load15",
+          "legendFormat": "15 minutes",
+          "refId": "C",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 17
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Pressure (share of time tasks waited)",
+      "description": "PSI: the share of time at least one task waited (some) or all stalled (full).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "rate(node_pressure_cpu_waiting_seconds_total[$__rate_interval])",
+          "legendFormat": "cpu waiting",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "rate(node_pressure_memory_waiting_seconds_total[$__rate_interval])",
+          "legendFormat": "memory waiting",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "rate(node_pressure_memory_stalled_seconds_total[$__rate_interval])",
+          "legendFormat": "memory stalled",
+          "refId": "C",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "rate(node_pressure_io_waiting_seconds_total[$__rate_interval])",
+          "legendFormat": "io waiting",
+          "refId": "D",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "rate(node_pressure_io_stalled_seconds_total[$__rate_interval])",
+          "legendFormat": "io stalled",
+          "refId": "E",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU by user (top 10)",
+      "description": "CPU cores used, per user slice (the containers of a user's engine are inside it).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "(topk(10, sum by (uid) (rate(container_cpu_usage_seconds_total{uid!=\"\",container_id=\"\"}[$__rate_interval]))) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid) (rate(container_cpu_usage_seconds_total{uid!=\"\",container_id=\"\"}[$__rate_interval]))) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\")",
+          "legendFormat": "{{user}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Memory by user (top 10)",
+      "description": "Working set per user slice.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "(topk(10, sum by (uid) (container_memory_working_set_bytes{uid!=\"\",container_id=\"\"})) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid) (container_memory_working_set_bytes{uid!=\"\",container_id=\"\"})) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\")",
+          "legendFormat": "{{user}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU by container (top 10)",
+      "description": "The platform's containers by name; another user's as user/ and the first 12 characters of the id.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "((topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") * on(container_id) group_left(container, stack, service) yggdrasil_container_info) or label_join(label_replace((topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") unless on(container_id) yggdrasil_container_info, \"short\", \"$1\", \"container_id\", \"(.{12}).*\"), \"container\", \"/\", \"user\", \"short\")",
+          "legendFormat": "{{container}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Memory by container (top 10)",
+      "description": "The platform's containers by name; another user's as user/ and the first 12 characters of the id.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "((topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") * on(container_id) group_left(container, stack, service) yggdrasil_container_info) or label_join(label_replace((topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") unless on(container_id) yggdrasil_container_info, \"short\", \"$1\", \"container_id\", \"(.{12}).*\"), \"container\", \"/\", \"user\", \"short\")",
+          "legendFormat": "{{container}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      }
+    },
+    {
+      "type": "table",
+      "title": "Top users",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "(topk(10, sum by (uid) (rate(container_cpu_usage_seconds_total{uid!=\"\",container_id=\"\"}[$__rate_interval]))) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid) (rate(container_cpu_usage_seconds_total{uid!=\"\",container_id=\"\"}[$__rate_interval]))) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\")",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "(topk(10, sum by (uid) (container_memory_working_set_bytes{uid!=\"\",container_id=\"\"})) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid) (container_memory_working_set_bytes{uid!=\"\",container_id=\"\"})) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\")",
+          "legendFormat": "",
+          "refId": "B",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "links": [],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "uid": true
+            },
+            "indexByName": {
+              "user": 0,
+              "Value #A": 1,
+              "Value #B": 2
+            },
+            "renameByName": {
+              "user": "User",
+              "Value #A": "CPU (cores)",
+              "Value #B": "Memory"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU (cores)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "CPU (cores)",
+            "desc": true
+          }
+        ]
+      },
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 48
+      }
+    },
+    {
+      "type": "table",
+      "title": "Top containers",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "((topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") * on(container_id) group_left(container, stack, service) yggdrasil_container_info) or label_join(label_replace((topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (rate(container_cpu_usage_seconds_total{container_id!=\"\"}[$__rate_interval]))) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") unless on(container_id) yggdrasil_container_info, \"short\", \"$1\", \"container_id\", \"(.{12}).*\"), \"container\", \"/\", \"user\", \"short\")",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "((topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") * on(container_id) group_left(container, stack, service) yggdrasil_container_info) or label_join(label_replace((topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) * on(uid) group_left(user) yggdrasil_user_info) or label_replace(topk(10, sum by (uid, container_id) (container_memory_working_set_bytes{container_id!=\"\"})) unless on(uid) yggdrasil_user_info, \"user\", \"uid $1\", \"uid\", \"(.+)\") unless on(container_id) yggdrasil_container_info, \"short\", \"$1\", \"container_id\", \"(.{12}).*\"), \"container\", \"/\", \"user\", \"short\")",
+          "legendFormat": "",
+          "refId": "B",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "links": [],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "uid": true,
+              "container_id": true,
+              "short": true
+            },
+            "indexByName": {
+              "container": 0,
+              "user": 1,
+              "stack": 2,
+              "service": 3,
+              "Value #A": 4,
+              "Value #B": 5
+            },
+            "renameByName": {
+              "container": "Container",
+              "user": "User",
+              "stack": "Stack",
+              "service": "Service",
+              "Value #A": "CPU (cores)",
+              "Value #B": "Memory"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU (cores)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "CPU (cores)",
+            "desc": true
+          }
+        ]
+      },
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      }
+    }
+  ]
+}

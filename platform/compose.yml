@@ -398,6 +398,8 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_LOG_MODE: console
       GF_LOG_CONSOLE_FORMAT: json
+      # The overview is the home dashboard: the tab to leave open.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/overview.json
       # The two values the rendered provisioning names ($TELEGRAM_BOT_TOKEN, $TELEMETRY_REMOTE_PASSWORD):
       # Grafana expands them itself, so the secrets are never written into the tree. The chat id is
       # written there as it is.

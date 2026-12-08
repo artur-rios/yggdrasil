@@ -97,6 +97,9 @@ class TelemetryRouteTests(unittest.TestCase):
         self.assertEqual(environment["TELEGRAM_BOT_TOKEN"], "${TELEGRAM_BOT_TOKEN:-}")
         self.assertEqual(environment["TELEMETRY_REMOTE_PASSWORD"], "${TELEMETRY_REMOTE_PASSWORD:-}")
         self.assertNotIn("TELEGRAM_CHAT_ID", environment)
+        # The overview is the tab left open: Grafana's home.
+        self.assertEqual(environment["GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH"],
+                         "/etc/grafana/dashboards/overview.json")
         volumes = grafana["volumes"]
         self.assertIn("${YGG_TELEMETRY_DIR}/grafana/provisioning:/etc/grafana/provisioning:ro", [
             v.replace(":?run through scripts/platform.sh", "") for v in volumes])

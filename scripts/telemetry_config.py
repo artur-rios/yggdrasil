@@ -521,11 +521,17 @@ def fill_server_variable(dashboard: dict, server_list: list[tuple[str, str]]) ->
             variable["options"] = [{"text": name, "value": key, "selected": key == first_key}
                                    for key, name in server_list]
             variable["current"] = {"text": first_name, "value": first_key}
+            if variable.get("multi"):  # side by side by default: the tab left open shows every server
+                variable["options"] = [{**option, "selected": True} for option in variable["options"]]
+                variable["current"] = {"text": [name for _, name in server_list],
+                                       "value": [key for key, _ in server_list]}
 
 
-def dashboards(directory: pathlib.Path, server_list: list[tuple[str, str]], served: str) -> dict[str, dict]:
-    """Every *.json of directory (none when it does not exist), the server variable filled and
-    __ENVIRONMENTS__ replaced by the served environments' regex."""
+def dashboards(directory: pathlib.Path, server_list: list[tuple[str, str]], served: str,
+               production: str | None = None) -> dict[str, dict]:
+    """Every *.json of directory (none when it does not exist), the server variable filled,
+    __ENVIRONMENTS__ replaced by the served environments' regex and __PRODUCTION__ (when given) by the
+    production ones, the rules' meaning of it."""
     rendered = {}
     for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
         try:
@@ -533,6 +539,8 @@ def dashboards(directory: pathlib.Path, server_list: list[tuple[str, str]], serv
         except ValueError as error:
             raise SettingsError(f"{path} is not JSON: {error}") from error
         dashboard = substitute(dashboard, "__ENVIRONMENTS__", served)
+        if production is not None:
+            dashboard = substitute(dashboard, "__PRODUCTION__", production)
         fill_server_variable(dashboard, server_list)
         rendered[path.name] = dashboard
     return rendered
@@ -606,7 +614,7 @@ def render(settings: Mapping[str, str], catalog: dict, passwd: str | None,
     }
     for name, data in (telegram_files(chat["chat"], chat["link"]) if chat else no_telegram_files()).items():
         files[f"{provisioning}/alerting/{name}"] = provisioning_yaml(data, name.removesuffix(".yml"))
-    for name, dashboard in dashboards(dashboards_dir, server_list, served).items():
+    for name, dashboard in dashboards(dashboards_dir, server_list, served, production).items():
         files[f"grafana/dashboards/{name}"] = json.dumps(dashboard, indent=2) + "\n"
     return files
 
