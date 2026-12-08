@@ -40,9 +40,11 @@ Traefik 3.6 labels, Python 3 + PyYAML + unittest (`scripts/`), C# / ASP.NET Core
   `production`), read from `catalog.yaml`, never a hard-coded id.
 - No secret is ever written into a rendered file: Grafana reads `$TELEGRAM_BOT_TOKEN` and
   `$TELEMETRY_REMOTE_PASSWORD` from its environment (Grafana expands `$NAME` and `${NAME}` in provisioning YAML, and
-  turns `$$` into a literal `$`). So in every file under `grafana/provisioning/` the renderer writes each literal `$`
-  as `$$` (PromQL's `label_replace(..., "$1", ...)` included); the two references are the only single `$`. Alert
-  templates use `.Labels`, never `$labels`. Dashboard JSON is not expanded and keeps `${server}` as it is.
+  turns `$$` into a literal `$`). Grafana 12.1 expands only some fields (verified live on 2026-12-08 in Task 3):
+  data sources, contact points, rule titles and rule labels. There the renderer writes each literal `$` as `$$`; rule
+  queries, annotations and notification templates are not expanded and keep a single `$` (PromQL's
+  `label_replace(..., "$1", ...)` included). The two secret references are the only expanded `$`. Alert templates use
+  `.Labels`, never `$labels`. Dashboard JSON is not expanded and keeps `${server}` as it is.
 - Telegram messages carry rule, server, application, environment, value and a dashboard link; never a log line.
 - Tests: Python, `scripts/test_<topic>.py`, names `test_given_..._when_..._then_...`; C#, Given_When_Then
   (`GivenX_WhenY_ThenZ`). Run Python ones from `scripts/` with
@@ -63,9 +65,10 @@ Traefik 3.6 labels, Python 3 + PyYAML + unittest (`scripts/`), C# / ASP.NET Core
    (the rule expressions).
 4. **The status API before its first refresh** answers `/internal/metrics` with `yggdrasil_status_ready 0` and no
    application series, not `503` (which would read as the status API being down). Pinned in Task 1.
-5. **Dollar signs.** A literal `$` in a provisioning YAML file (a rule's `label_replace`) that is not written `$$`
-   becomes an empty environment variable in Grafana, and the rule silently matches nothing; a password containing
-   `$` would be mangled by bash. Pinned in Task 3
+5. **Dollar signs.** A literal `$` in a field Grafana expands (a data source, a contact point, a rule's title or
+   labels) that is not written `$$` becomes an empty environment variable; a `$$` in a field it does not expand (a
+   rule's query) reaches Prometheus as `$$`, and the rule silently matches nothing; a password containing `$` would
+   be mangled by bash. Pinned in Task 3
    (`test_given_any_settings_when_rendered_then_every_dollar_in_provisioning_is_doubled_but_the_two_references`)
    and the password rule.
 
