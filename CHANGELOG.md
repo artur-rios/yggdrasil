@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Starting an environment again after a PostgreSQL upgrade.** `scripts/postgres-upgrade.sh upgrade` ended with a
+  bare `ygg deploy <environment> <application>`, and docs/hosts.md's section 10 ran one in a loop. `ygg deploy` builds
+  whatever the application's checkout in `~/yggdrasil-apps` holds, which nothing keeps at the deployed version: on a
+  host whose checkout was months old, it put that old version into the environment. The upgrade now ends with the
+  version the environment ran and the two commands that deploy it again from its commit, and the section runs one
+  environment at a time with them. The section's `git pull` runs as `ygg`, who owns `/opt/yggdrasil`: as the admin,
+  git refused it as someone else's repository.
+
 ## [0.14.0] - 2026-12-07
 
 ### Added

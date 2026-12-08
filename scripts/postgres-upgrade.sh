@@ -15,7 +15,8 @@
 # password from the variables store (DB_SUPERUSER_PASSWORD), restores them there and compares every database and
 # the roles with what was dumped. Only then does it mark the new directory as upgraded, which the stacks' guard
 # requires before it starts the new version next to the old data. The environment stays stopped: `ygg deploy`
-# starts it on the new version. When anything fails the temporary containers go, the containers it stopped start
+# starts it on the new version, and the closing message names the version the environment ran and the commit to
+# check out first, since `ygg deploy` builds whatever its checkout holds. When anything fails the temporary containers go, the containers it stopped start
 # again on the old version, and the new directory is left for a look: `upgrade --retry` removes it and starts
 # over. An environment already upgraded is left alone.
 #
@@ -118,6 +119,20 @@ cleanup() {
   exit "$status"
 }
 
+# The version deployed in the environment, running or stopped: its application image's tag without the
+# `<environment>-` prefix (as scripts/host.sh's running_version reads it), or nothing. deployed_version
+deployed_version() {
+  local listed image
+  # Captured first, so that a failing docker stops the run under set -e.
+  listed=$(docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.Image}}')
+  while IFS= read -r image; do
+    [[ "$image" == *:* && "$image" != postgres:* ]] || continue
+    image=${image##*:}
+    echo "${image#"$environment"-}"
+    return 0
+  done <<<"$listed"
+}
+
 case $command in
   upgrade)
     use_rootless_engine
@@ -148,6 +163,7 @@ case $command in
     trap cleanup EXIT
     trap 'exit 130' INT TERM
 
+    version=$(deployed_version)
     # Captured first, not read from a process substitution, so that a command that fails stops the run.
     listed=$(docker ps --quiet --filter "label=com.docker.compose.project=$project")
     running=()
@@ -210,8 +226,19 @@ case $command in
     remove_container "$new"
     temporary=()
     echo "postgres-upgrade: $project's ${#databases[@]} database(s) are on PostgreSQL $TO_MAJOR; the PostgreSQL $FROM_MAJOR data stays next to them until remove-old"
-    echo "postgres-upgrade: $project stays stopped: start it on the new version with"
-    echo "  ygg deploy $environment $app"
+    # ygg deploy builds whatever the application's checkout holds, and nothing keeps it at the deployed version:
+    # without the checkout first, it would put another version (an old one, say) into the environment.
+    checkout=${YGG_APPS_DIR:-$HOME/yggdrasil-apps}/$app
+    if [[ "$version" =~ -([0-9a-f]{7,40})$ ]]; then
+      echo "postgres-upgrade: $project stays stopped. It ran $version: deploy that version on the new data with"
+      echo "  git -C $checkout fetch origin && git -C $checkout checkout ${BASH_REMATCH[1]}"
+      echo "  ygg deploy $environment $app $checkout $version"
+      echo "postgres-upgrade: ygg deploy builds what the checkout holds, which nothing keeps at the deployed version"
+    else
+      echo "postgres-upgrade: $project stays stopped: start it on the new version with"
+      echo "  ygg deploy $environment $app"
+      echo "postgres-upgrade: ygg deploy builds what $checkout holds: check it out at the version to run first"
+    fi
     echo "postgres-upgrade: the dumps are in $dir (delete them once you no longer need them)"
     ;;
   remove-old)

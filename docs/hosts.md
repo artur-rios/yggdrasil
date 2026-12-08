@@ -1484,18 +1484,32 @@ finish. So a deploy that comes before the upgrade leaves that environment's API 
 database: plan the upgrade right after the `git pull` that brings the new image, and expect each environment to be
 down for the minutes its dump and restore take.
 
-**1. Bring the new stacks**, as the admin: `cd /opt/yggdrasil && git pull`.
+**1. Bring the new stacks**, as `ygg`, who owns the checkout: `cd /opt/yggdrasil && git pull`. As another user,
+the admin included, git refuses it as someone else's repository ("dubious ownership"): add no `safe.directory`
+exception, switch to `ygg` (`sudo -iu ygg`).
 
-**2. Upgrade each environment**, as `ygg`, production last:
+**2. Upgrade each environment**, as `ygg`, one at a time, production last: development, homologation, then
+production, each for `heimdall-api` and `fortuna-api`. For one:
 
 ```bash
-scripts=/opt/yggdrasil/scripts
-for environment in development homologation production; do
-  for app in heimdall-api fortuna-api; do
-    "$scripts/postgres-upgrade.sh" upgrade "$app" "$environment" && ygg deploy "$environment" "$app" || break 2
-  done
-done
+/opt/yggdrasil/scripts/postgres-upgrade.sh upgrade heimdall-api production
 ```
+
+It ends with the two commands that start the environment again on the version it ran, and those are the next two to
+run, for example:
+
+```text
+postgres-upgrade: heimdall-api-production stays stopped. It ran 8.2.0-c206b18: deploy that version on the new data with
+  git -C /home/ygg/yggdrasil-apps/heimdall-api fetch origin && git -C /home/ygg/yggdrasil-apps/heimdall-api checkout c206b18
+  ygg deploy production heimdall-api /home/ygg/yggdrasil-apps/heimdall-api 8.2.0-c206b18
+```
+
+Run them, not a bare `ygg deploy production heimdall-api`: `ygg deploy` builds whatever the application's checkout in
+`~/yggdrasil-apps` holds, and nothing keeps that checkout at the version an environment runs (Jenkins deploys from
+its own workspace), so a bare deploy can put an old version into production. The checkout is left at that commit,
+which is harmless: check out what you mean to run before any later `ygg deploy`. A development environment can
+instead be deployed again by Jenkins (**Build Now** on the application's `develop`), which deploys the newest
+`develop`.
 
 For each, `upgrade`:
 
@@ -1505,8 +1519,8 @@ For each, `upgrade`:
 - initialises the new version's directory with the superuser's password from the store, `DB_SUPERUSER_PASSWORD`
   (passed to `docker` by name from the environment, never on a command line), restores the roles and the databases,
   and compares each, and the roles, with what was dumped;
-- then marks the directory as upgraded (`upgraded-from-<old major>`) and leaves the environment stopped.
-  `ygg deploy` starts it on the new version.
+- then marks the directory as upgraded (`upgraded-from-<old major>`) and leaves the environment stopped, naming the
+  version it ran and the commands that deploy it again on the new version.
 
 When anything fails it says what, removes its temporary containers and starts the containers it stopped again, on the
 old version, as before. The new version's directory stays for a look (the differences are in the run's folder, as

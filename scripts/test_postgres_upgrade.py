@@ -38,7 +38,13 @@ FAKE_DOCKER = r"""
     case "$1" in
       info) echo '["name=seccomp,profile=builtin","name=rootless"]' ;;
       volume) [[ -z "${FAKE_NO_VOLUME:-}" ]] || exit 1 ;;
-      ps) [[ -z "${FAKE_RUNNING:-}" ]] || tr ' ' '\n' <<<"$FAKE_RUNNING" ;;
+      ps)
+        if [[ "$*" == *"{{.Image}}"* ]]; then
+          [[ -z "${FAKE_IMAGES:-}" ]] || tr ' ' '\n' <<<"$FAKE_IMAGES"
+        else
+          [[ -z "${FAKE_RUNNING:-}" ]] || tr ' ' '\n' <<<"$FAKE_RUNNING"
+        fi
+        ;;
       inspect) echo "${FAKE_CONTAINER_RUNNING:-true}" ;;
       logs) echo "fake log of ${*: -1}" ;;
       stop | rm | start) shift; for id in "$@"; do [[ "$id" == -* ]] || echo "$id"; done ;;
@@ -164,6 +170,42 @@ class UpgradeTests(PostgresUpgradeTestCase):
         )
         self.assertFalse([call for call in calls if call.startswith("docker start")], "the old stack was restarted")
         self.assertIn("ygg deploy production heimdall-api", result.stdout)
+
+    def test_given_a_deployed_version_when_upgraded_then_it_says_to_deploy_that_version_from_its_commit(self):
+        # Arrange: ygg deploy builds whatever the checkout holds, which nothing keeps at the deployed version
+        images = "postgres:18.6@sha256:abc heimdall-api:production-8.2.0-c206b18"
+
+        # Act
+        result = self.run_script("upgrade", "heimdall-api", "production", FAKE_IMAGES=images)
+
+        # Assert
+        self.assertEqual(result.returncode, 0, result.stderr)
+        checkout = f"{self.tmp}/yggdrasil-apps/heimdall-api"
+        self.assertIn(f"git -C {checkout} fetch origin && git -C {checkout} checkout c206b18", result.stdout)
+        self.assertIn(f"ygg deploy production heimdall-api {checkout} 8.2.0-c206b18", result.stdout)
+
+    def test_given_an_apps_directory_when_upgraded_then_the_commands_name_its_checkout(self):
+        # Act
+        result = self.run_script(
+            "upgrade", "fortuna-api", "homologation",
+            FAKE_IMAGES="fortuna-api:homologation-4.3.0-88cfb3c", YGG_APPS_DIR="/srv/apps",
+        )
+
+        # Assert
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("git -C /srv/apps/fortuna-api fetch origin && git -C /srv/apps/fortuna-api checkout 88cfb3c",
+                      result.stdout)
+        self.assertIn("ygg deploy homologation fortuna-api /srv/apps/fortuna-api 4.3.0-88cfb3c", result.stdout)
+
+    def test_given_no_deployed_version_when_upgraded_then_it_warns_that_the_checkout_decides(self):
+        # Act
+        result = self.run_script("upgrade", "heimdall-api", "production", FAKE_IMAGES="postgres:18.6@sha256:abc")
+
+        # Assert
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ygg deploy production heimdall-api", result.stdout)
+        self.assertIn("builds what", result.stdout)
+        self.assertNotIn("checkout ", result.stdout.replace("the checkout", ""))
 
     def test_given_an_upgrade_when_run_then_the_password_is_never_an_argument_nor_printed_nor_left_behind(self):
         # Act
