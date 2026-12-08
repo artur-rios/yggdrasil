@@ -58,6 +58,15 @@ def relabel(rules, labels):
     return labels
 
 
+def scrape(target, sample):
+    """A sample's labels as Prometheus stores them before metric relabeling, without honor_labels: a
+    label the target already has is renamed on the sample to exported_<name>, and the target's wins."""
+    labels = dict(target)
+    for name, value in sample.items():
+        labels[f"exported_{name}" if name in target and name != "__name__" else name] = value
+    return labels
+
+
 @unittest.skipIf(yaml is None, "needs PyYAML (pip install pyyaml)")
 class CollectorServiceTests(unittest.TestCase):
     def setUp(self):
@@ -201,6 +210,30 @@ class ScrapeJobTests(unittest.TestCase):
                 with self.subTest(app=app, metric=name):
                     sample = {"__name__": name, "app": app, "job": "catalog", "id": "/something"}
                     self.assertEqual(relabel(rules, sample), sample)
+
+    def test_given_a_status_series_with_its_own_app_labels_when_scraped_then_they_win_over_the_targets(self):
+        rules = jobs(PROMETHEUS)["catalog"]["metric_relabel_configs"]
+        target = {"job": "catalog", "system": "yggdrasil", "app": "status", "kind": "platform"}
+        series = {"__name__": "yggdrasil_application_status", "system": "heimdall", "app": "heimdall-api",
+                  "kind": "api", "environment": "production", "on_demand": "false", "status": "down"}
+        self.assertEqual(relabel(rules, scrape(target, series)),
+                         {"job": "catalog", **series})
+
+    def test_given_a_platform_status_series_without_environment_when_scraped_then_it_has_none(self):
+        rules = jobs(PROMETHEUS)["catalog"]["metric_relabel_configs"]
+        target = {"job": "catalog", "system": "yggdrasil", "app": "status", "kind": "platform"}
+        series = {"__name__": "yggdrasil_application_status", "system": "yggdrasil", "app": "traefik",
+                  "kind": "platform", "status": "up"}
+        result = relabel(rules, scrape(target, series))
+        self.assertEqual(result, {"job": "catalog", **series})
+        self.assertNotIn("environment", result)
+
+    def test_given_an_ordinary_application_series_when_scraped_then_its_target_labels_are_unchanged(self):
+        rules = jobs(PROMETHEUS)["catalog"]["metric_relabel_configs"]
+        target = {"job": "catalog", "system": "heimdall", "app": "heimdall-api", "kind": "api",
+                  "environment": "production"}
+        series = {"__name__": "http_server_request_duration_seconds_count", "route": "/users", "status": "200"}
+        self.assertEqual(relabel(rules, scrape(target, series)), {**target, **series})
 
     def test_given_the_static_file_when_compared_with_the_catalog_then_every_platform_component_with_metrics_is_listed(self):
         # The static file is for a host without the apps profile: a component that only runs under that

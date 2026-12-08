@@ -47,6 +47,30 @@ scrape_configs:
         regex: '.*/docker-([0-9a-f]{64})\.scope'
         target_label: container_id
         replacement: '$1'
+      # The status API's own series (yggdrasil_application_status and the like) say which application
+      # they are about in system, app, kind and environment labels, and so does this job's target, which
+      # is the status API itself. Prometheus renames the clashing scraped labels to exported_<name>, which
+      # would leave every one of those series reading app="status". honor_labels is per job and would let
+      # any application override its own target's labels, so only these four are put back, and only when
+      # the series has them: a platform component's series has no environment, and its target has none.
+      - source_labels: [exported_system]
+        regex: '(.+)'
+        target_label: system
+        replacement: '$1'
+      - source_labels: [exported_app]
+        regex: '(.+)'
+        target_label: app
+        replacement: '$1'
+      - source_labels: [exported_kind]
+        regex: '(.+)'
+        target_label: kind
+        replacement: '$1'
+      - source_labels: [exported_environment]
+        regex: '(.+)'
+        target_label: environment
+        replacement: '$1'
+      - action: labeldrop
+        regex: 'exported_(?:system|app|kind|environment)'
 
   # One info series per container of this host's engine, named from its Compose labels. The Docker
   # discovery makes a target for each container (and network); every one is rewritten to the blackbox
