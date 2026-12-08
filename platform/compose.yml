@@ -232,11 +232,13 @@ services:
 
   prometheus-docker-proxy:
     # Prometheus' docker_sd_configs (the containers job, which names every container's cgroup for the
-    # dashboards): the API version (/_ping), the container list and the network list. Not the inspect,
-    # which carries every container's environment, and not the logs: Prometheus only needs the labels.
+    # dashboards): the API version (/_ping, HEAD first as Docker's client asks, so a refusal is not log
+    # noise on every refresh), the container list and the network list. Not the inspect, which carries
+    # every container's environment, and not the logs: Prometheus only needs the labels.
     <<: *socket-proxy
     command:
       - -allowfrom=prometheus
+      - -allowHEAD=/_ping
       - -allowGET=(/v1\.[0-9]+)?/(_ping|containers/json|networks)
     networks:
       - prometheus-docker

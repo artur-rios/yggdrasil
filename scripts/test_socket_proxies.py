@@ -85,6 +85,7 @@ REQUIRED = {
     # prometheus v3.5 discovery/moby (docker_sd_configs): the version negotiation (HEAD /_ping, GET when it
     # fails), ContainerList and NetworkList. Not the inspect and not the logs.
     "prometheus": [
+        ("HEAD", "/_ping"),
         ("GET", "/_ping"),
         ("GET", "/v1.51/containers/json"),
         ("GET", "/v1.51/networks"),
@@ -147,13 +148,13 @@ FORBIDDEN = {
         ("GET", f"/v1.51/containers/{ID}/stats"),
     ],
     # Only what the container list and the network list need: no inspect (every container's
-    # environment), no logs, no events, no HEAD.
+    # environment), no logs, no events; HEAD only for the version ping.
     "prometheus": FORBIDDEN_FOR_ALL + [
         ("GET", f"/v1.51/containers/{ID}/json"),
         ("GET", f"/v1.51/containers/{ID}/logs"),
         ("GET", "/v1.51/events"),
         ("GET", "/v1.51/version"),
-        ("HEAD", "/_ping"),
+        ("HEAD", "/v1.51/containers/json"),
     ],
 }
 
