@@ -324,9 +324,12 @@ def rule(key: str, name: str, slug: str, title: str, query: dict, kind: str, val
         "labels": {"server": name},
         "annotations": {"summary": summary},
         # No series is no problem: a host without a status API has none of its series, a quiet
-        # application no error lines. Unreachable data is telemetry's and status-down's to report.
+        # application no error lines. A data source that does not answer is an error, not no data.
         "noDataState": "OK",
-        "execErrState": "Error",
+        # An unreachable remote is telemetry-unreachable's one alert (spec anti-goal: alert noise): the
+        # other remote rules keep their last state instead of each firing DatasourceError. A failing local
+        # Prometheus or Loki still errors, which the status API stale and down rules back up.
+        "execErrState": "KeepLast" if key == "remote" else "Error",
         "isPaused": False,
     }
 
@@ -520,7 +523,11 @@ def users_prom(passwd: str | None) -> str:
 
 # --- the tree -----------------------------------------------------------------------------------------
 
-# The keys whose values Grafana 12.1 does not expand, per file (see the module docstring).
+# The keys whose values Grafana 12.1 does not expand, per file (see the module docstring). Measured live on
+# grafana/grafana:12.1.0 on 2026-12-08 (Task 3): a probe provisioning set with "$$X" and "$PROBE_VAR" in every
+# field, read back through Grafana's HTTP API. Data sources, contact points and a rule's title and labels
+# came back expanded; rule models and annotations and templates came back as written. (A rule's other
+# scalars, uid, condition, datasourceUid, never hold a $.)
 NOT_EXPANDED = {"rules": frozenset({"model", "annotations"}), "templates": frozenset({"template"})}
 
 

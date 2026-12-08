@@ -232,6 +232,17 @@ class RoleTests(TelemetryTestCase):
                                 for step in rule["data"]), rule["uid"])
         for rule in groups["devops"]["rules"]:
             self.assertEqual(rule["labels"]["server"], "devops")
+            self.assertEqual(rule["execErrState"], "Error")
+
+    def test_given_a_viewer_when_rendered_then_remote_rules_keep_their_last_state_on_errors_but_telemetry_alerts(self):
+        # An unreachable remote is telemetry-unreachable's alert alone: the other remote rules neither fire
+        # DatasourceError nor resolve, and an empty answer is no alert either (noDataState OK).
+        rules = self.render({**DOMAIN, **REMOTE}).rules()
+        for uid, rule in rules.items():
+            with self.subTest(uid=uid):
+                expected = {"remote-telemetry": "Alerting"}.get(uid, "KeepLast" if uid.startswith("remote-") else "Error")
+                self.assertEqual(rule["execErrState"], expected)
+                self.assertEqual(rule["noDataState"], "OK")
 
     def test_given_a_remote_url_with_a_trailing_slash_when_rendered_then_one_slash_ends_it(self):
         rendered = self.render({**DOMAIN, **REMOTE, "TELEMETRY_REMOTE_URL": "https://telemetry.techcraftsmen.net/"})
@@ -317,6 +328,23 @@ class SettingsTests(TelemetryTestCase):
                                 self.assertEqual(len(run) % 2, 0, f"a single $ in {path.name}: {text}")
                         else:
                             self.assertNotIn("$$", text, f"Grafana does not expand this field of {path.name}")
+
+    def test_given_the_fields_grafana_expands_when_escaped_then_only_those_double_their_dollars(self):
+        # Measured on grafana/grafana:12.1.0 (Task 3, 2026-12-08): see NOT_EXPANDED in telemetry_config.py.
+        self.assertEqual(telemetry_config.NOT_EXPANDED,
+                         {"rules": {"model", "annotations"}, "templates": {"template"}})
+        rule = {"title": "t$", "labels": {"l": "l$"}, "condition": "C$",
+                "data": [{"datasourceUid": "d$", "model": {"expr": "e$", "expression": "$A"}}],
+                "annotations": {"summary": "s$"}}
+        self.assertEqual(telemetry_config.escape(rule, telemetry_config.NOT_EXPANDED["rules"]),
+                         {"title": "t$$", "labels": {"l": "l$$"}, "condition": "C$$",
+                          "data": [{"datasourceUid": "d$$", "model": {"expr": "e$", "expression": "$A"}}],
+                          "annotations": {"summary": "s$"}})
+        self.assertEqual(telemetry_config.escape({"name": "n$", "template": "t$"}, telemetry_config.NOT_EXPANDED["templates"]),
+                         {"name": "n$$", "template": "t$"})
+        for kind in ("datasources", "contact-points", "policies", "dashboards"):
+            self.assertEqual(telemetry_config.escape({"a": ["$x"]}, telemetry_config.NOT_EXPANDED.get(kind, set())),
+                             {"a": ["$$x"]}, kind)
 
     def test_given_rules_when_rendered_then_queries_reach_their_data_source_with_single_dollars(self):
         rules = self.render({**DOMAIN, **REMOTE}).rules()
