@@ -44,6 +44,7 @@ PROXIES = {
     "docker-proxy": "status",
     "traefik-docker-proxy": "traefik",
     "alloy-docker-proxy": "alloy",
+    "prometheus-docker-proxy": "prometheus",
 }
 
 ID = "4f0d1c2b3a4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8"
@@ -80,6 +81,14 @@ REQUIRED = {
         ("GET", "/v1.49/networks"),
         ("GET", f"/v1.49/containers/{ID}/json"),
         ("GET", f"/v1.49/containers/{ID}/logs"),
+    ],
+    # prometheus v3.5 discovery/moby (docker_sd_configs): the version negotiation (HEAD /_ping, GET when it
+    # fails), ContainerList and NetworkList. Not the inspect and not the logs.
+    "prometheus": [
+        ("HEAD", "/_ping"),
+        ("GET", "/_ping"),
+        ("GET", "/v1.51/containers/json"),
+        ("GET", "/v1.51/networks"),
     ],
 }
 
@@ -137,6 +146,15 @@ FORBIDDEN = {
         ("GET", "/v1.51/events"),
         ("GET", "/v1.51/version"),
         ("GET", f"/v1.51/containers/{ID}/stats"),
+    ],
+    # Only what the container list and the network list need: no inspect (every container's
+    # environment), no logs, no events; HEAD only for the version ping.
+    "prometheus": FORBIDDEN_FOR_ALL + [
+        ("GET", f"/v1.51/containers/{ID}/json"),
+        ("GET", f"/v1.51/containers/{ID}/logs"),
+        ("GET", "/v1.51/events"),
+        ("GET", "/v1.51/version"),
+        ("HEAD", "/v1.51/containers/json"),
     ],
 }
 

@@ -901,6 +901,8 @@ systems:
         name: Status API
         kind: platform
         health: http://status:8080/healthz
+        metrics: status:8081
+        metricsPath: /internal/metrics
         container: { project: yggdrasil, service: status }
       - id: console
         name: Console
@@ -933,6 +935,24 @@ systems:
         metrics: grafana:3000
         host: grafana
         container: { project: yggdrasil, service: grafana }
+      - id: node-exporter
+        name: Node exporter
+        kind: platform
+        health: http://node-exporter:9100/
+        metrics: node-exporter:9100
+        container: { project: yggdrasil, service: node-exporter }
+      - id: cadvisor
+        name: cAdvisor
+        kind: platform
+        health: http://cadvisor:8080/healthz
+        metrics: cadvisor:8080
+        container: { project: yggdrasil, service: cadvisor }
+      - id: blackbox
+        name: Blackbox exporter
+        kind: platform
+        health: http://blackbox:9115/-/healthy
+        metrics: blackbox:9115
+        container: { project: yggdrasil, service: blackbox }
       - id: jenkins
         name: Jenkins
         kind: platform

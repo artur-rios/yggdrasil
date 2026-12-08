@@ -7,6 +7,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **The provisioned Grafana data sources were renamed, and `--last-good` needs one `up` first.** They are now
+  `Prometheus (local)` and `Loki (local)` (uids `prometheus-local` and `loki-local`), and the old `Prometheus` and
+  `Loki` are removed by the first `platform.sh up`. Dashboards imported earlier (setup.md's 19924, 17346 and 9964)
+  must be imported again, choosing `Prometheus (local)`. `platform.sh ... --last-good` stops until one
+  `platform.sh up` from the store has saved a telemetry tree, so run one after upgrading.
+  See [docs/monitoring.md](docs/monitoring.md#upgrading).
+
+### Added
+
+- **Grafana dashboards and alerts for both servers, with Telegram notifications.** Four dashboards (Overview,
+  Servers, Application errors, Logs) and the alert rules (CPU, memory, disk, application down, degraded and errors,
+  error logs, the status API, an unreachable server and a watchdog) are provisioned from git into every Grafana, in
+  the folder `yggdrasil`. The DevOps Server's Grafana shows both servers, side by side in the Overview and Servers.
+  Alerts go to Telegram when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set. What each shows, the thresholds
+  (constants in [scripts/telemetry_config.py](scripts/telemetry_config.py)), the three host roles, the rollout order
+  and the Telegram setup: [docs/monitoring.md](docs/monitoring.md).
+- **New platform settings.** `TELEMETRY_LOCAL_NAME`, `TELEMETRY_REMOTE_NAME`, `TELEMETRY_REMOTE_URL`,
+  `TELEMETRY_REMOTE_USER`, `TELEMETRY_REMOTE_PASSWORD`, `TELEMETRY_USERS`, `TELEMETRY_WATCHDOG_URL`,
+  `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, all optional and empty by default, in
+  [env/platform.env.example](env/platform.env.example). `scripts/telemetry_config.py` renders the provisioning from
+  them at every `platform.sh up` into `<secrets>/telemetry/<hash>`, and what a render drops (a rule, a remote data
+  source, the Telegram contact point) is deleted from Grafana.
+- **The Application Server serves its metrics and logs to the DevOps Server.** With `TELEMETRY_USERS` set, Traefik
+  routes `telemetry.<DOMAIN>` behind basic auth to the read endpoints of Prometheus and Loki only; pushes, the admin
+  API and the UIs answer `404`. The DevOps Server's Grafana reads it through `TELEMETRY_REMOTE_*`, and the Application
+  Server's own Grafana alerts when the DevOps Server stops answering (`TELEMETRY_WATCHDOG_URL`).
+- **The status API publishes application health as metrics.** `GET /internal/metrics` (internal port) gives
+  `yggdrasil_application_status` per application, environment and status, with `yggdrasil_status_ready` and
+  `yggdrasil_status_last_refresh_timestamp_seconds`, and Prometheus scrapes it as the `status` component. It is what
+  the alerts read to say that an application of any kind is down ([docs/status-api.md](docs/status-api.md)).
+- **Each host's Prometheus collects the host's and the containers' usage.** node-exporter (the host's CPU, memory,
+  disk and network), cAdvisor (CPU and memory per user and per container, read from the cgroups, not the Docker
+  socket) and the blackbox exporter join the platform as catalog components. Two jobs join them: `containers`,
+  which publishes `yggdrasil_container_info` (name, stack, service and environment of each container, read through
+  its own read-only socket proxy), and `watchdog`, which probes the URLs of telemetry's `watchdog.json`.
+
 ## [0.14.1] - 2026-12-08
 
 ### Added

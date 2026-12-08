@@ -502,6 +502,43 @@ public class ApiTests : IClassFixture<StatusApiFactory>
     }
 
     [Fact]
+    public async Task GivenThePublicPort_WhenGettingMetrics_Then404()
+    {
+        var client = await factory.ReadyClientAsync();
+
+        using var response = await client.GetAsync("/internal/metrics");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GivenTheInternalPort_WhenGettingMetrics_ThenTheExpositionFormatWithoutAToken()
+    {
+        await using var onInternal = new StatusApiFactory { OnInternalPort = true };
+        await onInternal.ReadyClientAsync();
+        var client = onInternal.CreateClient();
+
+        using var response = await client.GetAsync("/internal/metrics");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HealthMetrics.ContentType, response.Content.Headers.ContentType!.ToString());
+        Assert.Contains("yggdrasil_status_ready 1", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task GivenTheInternalPortBeforeTheFirstRefresh_WhenGettingMetrics_Then200NotReady()
+    {
+        await using var onInternal = new StatusApiFactory { OnInternalPort = true };
+        onInternal.Docker.Hold = new TaskCompletionSource();
+        var client = onInternal.CreateClient();
+
+        using var response = await client.GetAsync("/internal/metrics");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("yggdrasil_status_ready 0", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public void GivenTheLocalPort_WhenCheckingForTheInternalPort_ThenOnlyThatPortIsInternal()
     {
         Assert.True(InternalPortPolicy.IsInternalPort(8081, 8081));
