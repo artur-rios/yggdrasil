@@ -1,0 +1,23 @@
+# techcraftsmen.dev and www.techcraftsmen.dev redirect, permanently and keeping the path, to the company page's
+# www.techcraftsmen.net. The site stays on its one address; this domain only points to it. Watched: an edit
+# applies without a restart.
+#
+# The Application Server serves the domain (EXTRA_DOMAINS, which gets its certificate) and its records point
+# there (scripts/cloudflare_dns.py). The DevOps Server reads this folder too, but no name of the domain
+# reaches it, so the router never answers there.
+
+http:
+  routers:
+    techcraftsmen-dev:
+      rule: Host(`techcraftsmen.dev`) || Host(`www.techcraftsmen.dev`)
+      entryPoints: [websecure]
+      middlewares: [secure-headers, techcraftsmen-dev-redirect]
+      # Every request is redirected, so no service is ever reached.
+      service: noop@internal
+
+  middlewares:
+    techcraftsmen-dev-redirect:
+      redirectRegex:
+        regex: ^https?://[^/]+(.*)
+        replacement: https://www.techcraftsmen.net${1}
+        permanent: true

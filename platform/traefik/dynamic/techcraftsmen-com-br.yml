@@ -1,0 +1,42 @@
+# techcraftsmen.com.br and www.techcraftsmen.com.br redirect, permanently, to the company page's
+# www.techcraftsmen.net in Brazilian Portuguese: a page's path goes under /pt-br. The site stays on its one
+# address; this domain only points to it. Watched: an edit applies without a restart.
+#
+# A middleware whose regex does not match passes the request to the next, so the first match answers:
+#
+#   root    /  and  /?query                     ->  /pt-br and the query (no trailing slash for the site
+#                                                   to redirect again)
+#   as-is   /pt-br and /en, and what is under    ->  the same path: it already names its language
+#           them; a file (a dot in the last
+#           segment: /favicon.ico, /robots.txt)  ->  the same path: a file has no Portuguese copy
+#   page    anything else                        ->  /pt-br and the path
+#
+# The Application Server serves the domain (EXTRA_DOMAINS, which gets its certificate) and its records point
+# there (scripts/cloudflare_dns.py). The DevOps Server reads this folder too, but no name of the domain
+# reaches it, so the router never answers there.
+
+http:
+  routers:
+    techcraftsmen-com-br:
+      rule: Host(`techcraftsmen.com.br`) || Host(`www.techcraftsmen.com.br`)
+      entryPoints: [websecure]
+      middlewares: [secure-headers, techcraftsmen-com-br-root, techcraftsmen-com-br-as-is, techcraftsmen-com-br-page]
+      # Every request is redirected (the last middleware matches any path), so no service is ever reached.
+      service: noop@internal
+
+  middlewares:
+    techcraftsmen-com-br-root:
+      redirectRegex:
+        regex: ^https?://[^/]+/?(\?.*)?$
+        replacement: https://www.techcraftsmen.net/pt-br${1}
+        permanent: true
+    techcraftsmen-com-br-as-is:
+      redirectRegex:
+        regex: ^https?://[^/]+(/(?:pt-br|en)(?:[/?].*)?|/[^?]*\.[^/?]*(?:\?.*)?)$
+        replacement: https://www.techcraftsmen.net${1}
+        permanent: true
+    techcraftsmen-com-br-page:
+      redirectRegex:
+        regex: ^https?://[^/]+(/.*)
+        replacement: https://www.techcraftsmen.net/pt-br${1}
+        permanent: true

@@ -7,6 +7,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-08
+
+### Added
+
+- **techcraftsmen.com.br and techcraftsmen.dev point to the company page.** Both domains, with and without `www.`,
+  redirect permanently to `https://www.techcraftsmen.net`: `techcraftsmen.dev` keeping the path, and
+  `techcraftsmen.com.br` to the site in Brazilian Portuguese (`/` to `/pt-br`, `/about` to `/pt-br/about`; a path
+  under `/pt-br` or `/en`, or a file, keeps its path). Two Traefik file routers,
+  [techcraftsmen-dev.yml](platform/traefik/dynamic/techcraftsmen-dev.yml) and
+  [techcraftsmen-com-br.yml](platform/traefik/dynamic/techcraftsmen-com-br.yml), as for artur-rios.com.
+  `scripts/cloudflare_dns.py` makes both zones' records as it does the others'. The Application Server serves them
+  once they are in `EXTRA_DOMAINS`, after the zones are on Cloudflare and the token reaches them:
+  [hosts.md, A domain that only redirects](docs/hosts.md#a-domain-that-only-redirects).
+
+### Fixed
+
+- **Starting an environment again after a PostgreSQL upgrade.** `scripts/postgres-upgrade.sh upgrade` ended with a
+  bare `ygg deploy <environment> <application>`, and docs/hosts.md's section 10 ran one in a loop. `ygg deploy` builds
+  whatever the application's checkout in `~/yggdrasil-apps` holds, which nothing keeps at the deployed version: on a
+  host whose checkout was months old, it put that old version into the environment. The upgrade now ends with the
+  version the environment ran and the two commands that deploy it again from its commit, and the section runs one
+  environment at a time with them. The section's `git pull` runs as `ygg`, who owns `/opt/yggdrasil`: as the admin,
+  git refused it as someone else's repository.
+
 ## [0.14.0] - 2026-12-07
 
 ### Added
@@ -1851,7 +1875,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/artur-rios/yggdrasil/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/artur-rios/yggdrasil/compare/v0.13.24...v0.14.0
 [0.13.24]: https://github.com/artur-rios/yggdrasil/compare/v0.13.23...v0.13.24
 [0.13.23]: https://github.com/artur-rios/yggdrasil/compare/v0.13.22...v0.13.23

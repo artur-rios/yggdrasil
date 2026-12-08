@@ -13,6 +13,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 STACKS = ROOT / "stacks"
 MIDDLEWARES = ROOT / "platform" / "traefik" / "dynamic" / "middlewares.yml"
 ARTUR_RIOS_COM = ROOT / "platform" / "traefik" / "dynamic" / "artur-rios-com.yml"
+TECHCRAFTSMEN_COM_BR = ROOT / "platform" / "traefik" / "dynamic" / "techcraftsmen-com-br.yml"
+TECHCRAFTSMEN_DEV = ROOT / "platform" / "traefik" / "dynamic" / "techcraftsmen-dev.yml"
 HEIMDALL_API_DOCS = ROOT / "platform" / "traefik" / "dynamic" / "heimdall-api-docs.yml"
 PLATFORM = ROOT / "platform" / "compose.yml"
 EXAMPLES = ROOT / "docs" / "examples" / "docker-desktop-and-vps" / "env"
@@ -77,6 +79,17 @@ def placeholders(value):
 
 def middlewares():
     return yaml.safe_load(MIDDLEWARES.read_text())["http"]["middlewares"]
+
+
+def redirected(http, chain, url):
+    """Where a chain of redirectRegex middlewares sends `url`: the first whose regex matches answers, as in
+    Traefik, where a middleware whose regex does not match passes the request on. None when none matches."""
+    for name in chain:
+        redirect = http["middlewares"][name]["redirectRegex"]
+        assert redirect["permanent"], name
+        if re.search(redirect["regex"], url):
+            return re.sub(redirect["regex"], re.sub(r"[$][{](\d+)[}]", r"\\\1", redirect["replacement"]), url)
+    return None
 
 
 class EdgeTests(unittest.TestCase):
@@ -173,6 +186,60 @@ class EdgeTests(unittest.TestCase):
                             ("https://www.artur-rios.com/about?x=1", "https://www.artur-rios.tech/about?x=1")):
             with self.subTest(url=url):
                 self.assertEqual(re.sub(redirect["regex"], redirect["replacement"].replace("${1}", r"\1"), url), target)
+
+    def test_given_techcraftsmen_dev_when_requested_then_it_redirects_permanently_to_the_company_page(self):
+        http = yaml.safe_load(TECHCRAFTSMEN_DEV.read_text())["http"]
+        router = http["routers"]["techcraftsmen-dev"]
+        self.assertEqual(router["rule"], "Host(`techcraftsmen.dev`) || Host(`www.techcraftsmen.dev`)")
+        self.assertEqual(router["entryPoints"], ["websecure"])
+        self.assertEqual(router["service"], "noop@internal")
+        self.assertEqual(router["middlewares"], ["secure-headers", "techcraftsmen-dev-redirect"])
+        self.assertIn("secure-headers", middlewares())
+        for url, target in (("https://techcraftsmen.dev/", "https://www.techcraftsmen.net/"),
+                            ("https://www.techcraftsmen.dev/about?x=1", "https://www.techcraftsmen.net/about?x=1"),
+                            ("https://www.techcraftsmen.dev/pt-br/services", "https://www.techcraftsmen.net/pt-br/services")):
+            with self.subTest(url=url):
+                self.assertEqual(redirected(http, ["techcraftsmen-dev-redirect"], url), target)
+
+    def test_given_techcraftsmen_com_br_when_requested_then_it_redirects_permanently_to_the_company_page_in_portuguese(self):
+        http = yaml.safe_load(TECHCRAFTSMEN_COM_BR.read_text())["http"]
+        router = http["routers"]["techcraftsmen-com-br"]
+        self.assertEqual(router["rule"], "Host(`techcraftsmen.com.br`) || Host(`www.techcraftsmen.com.br`)")
+        self.assertEqual(router["entryPoints"], ["websecure"])
+        self.assertEqual(router["service"], "noop@internal")
+        chain = ["techcraftsmen-com-br-root", "techcraftsmen-com-br-as-is", "techcraftsmen-com-br-page"]
+        self.assertEqual(router["middlewares"], ["secure-headers", *chain])
+        self.assertIn("secure-headers", middlewares())
+        self.assertEqual(list(http["middlewares"]), chain)
+        site = "https://www.techcraftsmen.net"
+        cases = (
+            # The root opens the Portuguese home page, with no trailing slash for the site to redirect again.
+            ("/", f"{site}/pt-br"),
+            ("/?x=1", f"{site}/pt-br?x=1"),
+            # A page opens in Portuguese.
+            ("/about", f"{site}/pt-br/about"),
+            ("/services/?x=1", f"{site}/pt-br/services/?x=1"),
+            ("/contact?x=1", f"{site}/pt-br/contact?x=1"),
+            # A path that already names its language keeps it.
+            ("/pt-br", f"{site}/pt-br"),
+            ("/pt-br/about", f"{site}/pt-br/about"),
+            ("/en/about?x=1", f"{site}/en/about?x=1"),
+            ("/en", f"{site}/en"),
+            # A file keeps its path: it has no Portuguese copy.
+            ("/favicon.ico", f"{site}/favicon.ico"),
+            ("/robots.txt?x=1", f"{site}/robots.txt?x=1"),
+            ("/brand/icon.svg", f"{site}/brand/icon.svg"),
+            # Only a whole segment names a language, and only the last segment a file.
+            ("/english", f"{site}/pt-br/english"),
+            ("/pt-brx/about", f"{site}/pt-br/pt-brx/about"),
+            ("/v1.0/about", f"{site}/pt-br/v1.0/about"),
+        )
+        for path, target in cases:
+            for host in ("techcraftsmen.com.br", "www.techcraftsmen.com.br"):
+                for scheme in ("https", "http"):
+                    url = f"{scheme}://{host}{path}"
+                    with self.subTest(url=url):
+                        self.assertEqual(redirected(http, chain, url), target)
 
     def test_given_the_retired_heimdall_api_site_when_requested_then_each_page_redirects_to_heimdall_docs(self):
         http = yaml.safe_load(HEIMDALL_API_DOCS.read_text())["http"]

@@ -107,17 +107,20 @@ Other things to know:
 
 ## 2. Domains and Cloudflare
 
-There are three domains, each a zone on Cloudflare:
+There are five domains, each a zone on Cloudflare:
 
 | Domain | Used for |
 |---|---|
 | `techcraftsmen.net` | The applications and APIs, the platform's names, and the DevOps Server's `git.` and `jenkins.` |
 | `artur-rios.tech` | Static and docs sites |
 | `artur-rios.com` | Nothing of its own: it and `www.` redirect to personal-page, `www.artur-rios.tech` ([A domain that only redirects](#a-domain-that-only-redirects)) |
+| `techcraftsmen.com.br` | Nothing of its own: it and `www.` redirect to the company page in Brazilian Portuguese, `www.techcraftsmen.net/pt-br` ([A domain that only redirects](#a-domain-that-only-redirects)) |
+| `techcraftsmen.dev` | Nothing of its own: it and `www.` redirect to the company page, `www.techcraftsmen.net` ([A domain that only redirects](#a-domain-that-only-redirects)) |
 
 Substitute your own. A server serves `DOMAIN` and, if you set it, `EXTRA_DOMAINS`
 (comma-separated) in its `platform.env`. The Application Server sets `DOMAIN=techcraftsmen.net` and
-`EXTRA_DOMAINS=artur-rios.tech,artur-rios.com`. The DevOps Server sets only `DOMAIN=techcraftsmen.net`. Traefik asks
+`EXTRA_DOMAINS=artur-rios.tech,artur-rios.com,techcraftsmen.com.br,techcraftsmen.dev`. The DevOps Server sets only
+`DOMAIN=techcraftsmen.net`. Traefik asks
 Let's Encrypt for one certificate per domain, covering the domain and `*.` the domain, using the
 DNS-01 challenge through Cloudflare's API. DNS-01 never goes through the proxy, so renewals keep
 working with the proxy on.
@@ -209,7 +212,16 @@ to the Application Server. The certificate already covers them: it is for `*.<DO
 redirect to `https://www.artur-rios.tech`, keeping the path, so personal-page keeps one address. The redirect is a
 Traefik file router, [artur-rios-com.yml](../platform/traefik/dynamic/artur-rios-com.yml), not a catalog entry:
 the catalog gives an application one `domain`, and the stacks of its three environments would each claim the same
-two names. Setting a domain like it up, in this order (the certificate fails until the token reaches the zone, and
+two names.
+
+The company page's two other domains work the same way. `techcraftsmen.dev` and `www.techcraftsmen.dev` redirect to
+`https://www.techcraftsmen.net`, keeping the path ([techcraftsmen-dev.yml](../platform/traefik/dynamic/techcraftsmen-dev.yml)).
+`techcraftsmen.com.br` and `www.techcraftsmen.com.br` open the site in Brazilian Portuguese
+([techcraftsmen-com-br.yml](../platform/traefik/dynamic/techcraftsmen-com-br.yml)): the root goes to `/pt-br`, and a
+page's path goes under it (`/about` to `/pt-br/about`). A path that already names its language (`/pt-br/…`, `/en/…`)
+and a file (`/favicon.ico`, `/robots.txt`) keep their path. The file's header lists its three middlewares.
+
+Setting a domain like these up, in this order (the certificate fails until the token reaches the zone, and
 the Application Server takes 443 only through Cloudflare's proxy):
 
 1. **The zone** (Cloudflare dashboard, and the registrar if it is not Cloudflare). Add the domain and point its
@@ -225,7 +237,7 @@ the Application Server takes 443 only through Cloudflare's proxy):
 
    ```bash
    cd /opt/yggdrasil && git pull
-   ygg vars set platform EXTRA_DOMAINS=artur-rios.tech,artur-rios.com
+   ygg vars set platform EXTRA_DOMAINS=artur-rios.tech,artur-rios.com,techcraftsmen.com.br,techcraftsmen.dev
    scripts/platform.sh up
    ```
 
@@ -237,6 +249,10 @@ the Application Server takes 443 only through Cloudflare's proxy):
    curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://artur-rios.com/about
    curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://www.artur-rios.com/about
    ```
+
+   The company page's: `techcraftsmen.dev/about` and `www.techcraftsmen.dev/about` redirect to
+   `https://www.techcraftsmen.net/about`, and `techcraftsmen.com.br/about` and `www.techcraftsmen.com.br/about` to
+   `https://www.techcraftsmen.net/pt-br/about`.
 
 The DevOps Server reads the same `dynamic` folder, but no record of the domain points at it, so the router never
 answers there.
@@ -1010,7 +1026,7 @@ job may bind each one, and `scripts/test_catalog.py` checks that this table has 
 | `github-read`: a second, read-only GitHub App (contents, metadata, pull requests, commit statuses), `GITHUB_READ_APP_ID`, `GITHUB_READ_APP_KEY_FILE` | The Jenkins controller; optional, GitHub installations only; bound for the CI agent's checkout and status reads | Read the repositories. Without it the CI agent uses `github-app`, whose token can write: an accepted risk, and every build log says so | now: [setup.md 9.2](setup.md#92-the-env-files-first-pass) |
 | Jenkins agent secrets | Each agent's env file: `/etc/yggdrasil-ci/agent.env`, `/etc/yggdrasil-release/agent.env`, and the deploy agent's `JENKINS_AGENT_SECRET` in `platform.env` | Connect as that agent | now: [setup.md 9.8](setup.md#98-the-ci-and-release-agents) |
 | Application secrets, platform passwords | `/etc/yggdrasil` of the machine that uses them (`platform.env`, `<environment>/<application>.env`, or the [variables store](variables.md)) | As today | now |
-| Cloudflare API token (DNS edit on the `techcraftsmen.net`, `artur-rios.tech` and `artur-rios.com` zones only) | `acme.env` on each machine | Prove domain control for certificates; edit those three zones' DNS records | now |
+| Cloudflare API token (DNS edit on the `techcraftsmen.net`, `artur-rios.tech`, `artur-rios.com`, `techcraftsmen.com.br` and `techcraftsmen.dev` zones only) | `acme.env` on each machine | Prove domain control for certificates; edit those five zones' DNS records | now |
 | `reportgenerator-license`: secret text, the ReportGenerator license key (`REPORTGENERATOR_LICENSE` on GitHub) | A file named by the id in `JENKINS_CREDENTIALS_DIR` on the DevOps Server (mode 644, no trailing newline), which the controller reads as secret text at every start. Used by the `credentials` of the 12 libraries (dotnet-configuration to dotnet-webapi-util), cerberus-api, heimdall-api and fortuna-api, and of the docs sites whose deploy runs their coverage check (each library's `-docs`). Bound only into the check that names it, never on `renovate/*` builds | Unlock ReportGenerator's pro reports in the `test`/`coverage` checks | later: create it before the first build |
 | `nuget-api-key`: the nuget.org API key, `NUGET_API_KEY_FILE` | The Jenkins controller (a file in `/etc/yggdrasil`); optional. The id is fixed and bound only on the release agent, in the step that pushes a library's packages (`scripts/nuget-push.sh`), where no repository code runs. No check or release build can bind it | Publish the owner's packages. It is on `dotnet`'s command line inside the push container | now: [setup.md, Owner tags and NuGet](setup.md#owner-tags-and-nuget) |
 | `heimdall-ui-android-keystore`: secret text, the Android keystore, base64-encoded (`HEIMDALL_UI_KEYSTORE_BASE64` on GitHub) | A file named by the id in `JENKINS_CREDENTIALS_DIR` on the DevOps Server (mode 644, no trailing newline), which the controller reads as secret text at every start. Used by the `releaseCredentials` of heimdall-ui: bound only on its release build, on the release agent, never by a check | Hold the key that signs Heimdall web's Android package | later: create it before the first release build |
@@ -1484,18 +1500,32 @@ finish. So a deploy that comes before the upgrade leaves that environment's API 
 database: plan the upgrade right after the `git pull` that brings the new image, and expect each environment to be
 down for the minutes its dump and restore take.
 
-**1. Bring the new stacks**, as the admin: `cd /opt/yggdrasil && git pull`.
+**1. Bring the new stacks**, as `ygg`, who owns the checkout: `cd /opt/yggdrasil && git pull`. As another user,
+the admin included, git refuses it as someone else's repository ("dubious ownership"): add no `safe.directory`
+exception, switch to `ygg` (`sudo -iu ygg`).
 
-**2. Upgrade each environment**, as `ygg`, production last:
+**2. Upgrade each environment**, as `ygg`, one at a time, production last: development, homologation, then
+production, each for `heimdall-api` and `fortuna-api`. For one:
 
 ```bash
-scripts=/opt/yggdrasil/scripts
-for environment in development homologation production; do
-  for app in heimdall-api fortuna-api; do
-    "$scripts/postgres-upgrade.sh" upgrade "$app" "$environment" && ygg deploy "$environment" "$app" || break 2
-  done
-done
+/opt/yggdrasil/scripts/postgres-upgrade.sh upgrade heimdall-api production
 ```
+
+It ends with the two commands that start the environment again on the version it ran, and those are the next two to
+run, for example:
+
+```text
+postgres-upgrade: heimdall-api-production stays stopped. It ran 8.2.0-c206b18: deploy that version on the new data with
+  git -C /home/ygg/yggdrasil-apps/heimdall-api fetch origin && git -C /home/ygg/yggdrasil-apps/heimdall-api checkout c206b18
+  ygg deploy production heimdall-api /home/ygg/yggdrasil-apps/heimdall-api 8.2.0-c206b18
+```
+
+Run them, not a bare `ygg deploy production heimdall-api`: `ygg deploy` builds whatever the application's checkout in
+`~/yggdrasil-apps` holds, and nothing keeps that checkout at the version an environment runs (Jenkins deploys from
+its own workspace), so a bare deploy can put an old version into production. The checkout is left at that commit,
+which is harmless: check out what you mean to run before any later `ygg deploy`. A development environment can
+instead be deployed again by Jenkins (**Build Now** on the application's `develop`), which deploys the newest
+`develop`.
 
 For each, `upgrade`:
 
@@ -1505,8 +1535,8 @@ For each, `upgrade`:
 - initialises the new version's directory with the superuser's password from the store, `DB_SUPERUSER_PASSWORD`
   (passed to `docker` by name from the environment, never on a command line), restores the roles and the databases,
   and compares each, and the roles, with what was dumped;
-- then marks the directory as upgraded (`upgraded-from-<old major>`) and leaves the environment stopped.
-  `ygg deploy` starts it on the new version.
+- then marks the directory as upgraded (`upgraded-from-<old major>`) and leaves the environment stopped, naming the
+  version it ran and the commands that deploy it again on the new version.
 
 When anything fails it says what, removes its temporary containers and starts the containers it stopped again, on the
 old version, as before. The new version's directory stays for a look (the differences are in the run's folder, as
