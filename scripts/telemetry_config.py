@@ -93,6 +93,11 @@ REPEAT_INTERVAL = "4h"
 GROUP_BY = ["alertname", "server"]
 
 FOLDER = "yggdrasil"
+# Every rule resource_and_application_rules makes, per server: with telemetry (remote only) and watchdog (local
+# only), every uid this renderer can produce. What a render leaves out of them it deletes.
+RULE_SLUGS = ("cpu", "memory", "disk", "down", "degraded", "errors", "error-logs", "status-stale", "status-down")
+ALL_RULE_UIDS = ({f"{key}-{slug}" for key in ("local", "remote") for slug in RULE_SLUGS}
+                 | {"remote-telemetry", "local-watchdog"})
 INTERVAL = "1m"
 OVERVIEW = "yggdrasil-overview"
 # The accounts users.prom names: people and the platform's service users, not the system's.
@@ -256,12 +261,19 @@ def environments(catalog: dict) -> tuple[str, str]:
 
 # --- data sources and dashboards provider ----------------------------------------------------------------
 
+def datasource_name(title: str, key: str) -> str:
+    """Named by the key, not the server's name: Grafana 12.1 deletes a provisioned data source by name only
+    (no prune, no delete by uid; measured on 2026-12-08), and a host that stops being a viewer no longer
+    knows what the remote server was called. The server variable and the rules carry the names."""
+    return f"{title} ({key})"
+
+
 def datasources(server_list: list[tuple[str, str]], remote: dict | None) -> dict:
     sources = []
-    for key, name in server_list:
+    for key, _ in server_list:
         for kind, title, local_url in (("prometheus", "Prometheus", "http://prometheus:9090"),
                                        ("loki", "Loki", "http://loki:3100")):
-            source = {"name": f"{title} ({name})", "uid": f"{kind}-{key}", "type": kind, "access": "proxy",
+            source = {"name": datasource_name(title, key), "uid": f"{kind}-{key}", "type": kind, "access": "proxy",
                       "orgId": 1, "editable": False}
             if key == "local":
                 source["url"] = local_url
@@ -271,10 +283,15 @@ def datasources(server_list: list[tuple[str, str]], remote: dict | None) -> dict
                 source.update({"url": remote["url"], "basicAuth": True, "basicAuthUser": remote["user"],
                                "secureJsonData": {"basicAuthPassword": Reference("TELEMETRY_REMOTE_PASSWORD")}})
             sources.append(source)
+    # The two this file replaced (uids prometheus and loki, the first the default), and the remote pair
+    # when this host is no longer a viewer: Grafana keeps what drops out of the file. Deleting a name that
+    # does not exist is no error.
+    deleted = ["Prometheus", "Loki"]
+    if remote is None:
+        deleted += [datasource_name("Prometheus", "remote"), datasource_name("Loki", "remote")]
     return {
         "apiVersion": 1,
-        # The two this file replaced (uids prometheus and loki, the first the default).
-        "deleteDatasources": [{"name": "Prometheus", "orgId": 1}, {"name": "Loki", "orgId": 1}],
+        "deleteDatasources": [{"name": name, "orgId": 1} for name in deleted],
         "datasources": sources,
     }
 
@@ -437,10 +454,24 @@ def alert_rules(host_role: str, server_list: list[tuple[str, str]], production: 
             rules.append(watchdog_rule(key, name))
         if rules:
             groups.append({"orgId": 1, "name": name, "folder": FOLDER, "interval": INTERVAL, "rules": rules})
-    return {"apiVersion": 1, "groups": groups}
+    # Grafana keeps a provisioned rule that drops out of the files (a viewer turned single would go on
+    # evaluating remote-telemetry, and alerting, for ever): delete every one this render does not make.
+    rendered = {rule["uid"] for group in groups for rule in group["rules"]}
+    return {"apiVersion": 1, "groups": groups,
+            "deleteRules": [{"orgId": 1, "uid": uid} for uid in sorted(ALL_RULE_UIDS - rendered)]}
 
 
 # --- Telegram -----------------------------------------------------------------------------------------
+
+def no_telegram_files() -> dict[str, dict]:
+    """Without Telegram: what an earlier render provisioned is deleted (Grafana keeps it otherwise, token and
+    all, and the policy would go on routing to it), and the default policy is back."""
+    return {
+        "contact-points.yml": {"apiVersion": 1, "deleteContactPoints": [{"orgId": 1, "uid": "telegram"}]},
+        "policies.yml": {"apiVersion": 1, "resetPolicies": [1]},
+        "templates.yml": {"apiVersion": 1, "deleteTemplates": [{"orgId": 1, "name": "yggdrasil.message"}]},
+    }
+
 
 def telegram_files(chat: str, link: str) -> dict[str, dict]:
     message = (
@@ -573,9 +604,8 @@ def render(settings: Mapping[str, str], catalog: dict, passwd: str | None,
         "prometheus/watchdog.json": json.dumps([{"targets": [watchdog]}] if watchdog else []) + "\n",
         "textfile/users.prom": users_prom(passwd),
     }
-    if chat:
-        for name, data in telegram_files(chat["chat"], chat["link"]).items():
-            files[f"{provisioning}/alerting/{name}"] = provisioning_yaml(data, name.removesuffix(".yml"))
+    for name, data in (telegram_files(chat["chat"], chat["link"]) if chat else no_telegram_files()).items():
+        files[f"{provisioning}/alerting/{name}"] = provisioning_yaml(data, name.removesuffix(".yml"))
     for name, dashboard in dashboards(dashboards_dir, server_list, served).items():
         files[f"grafana/dashboards/{name}"] = json.dumps(dashboard, indent=2) + "\n"
     return files

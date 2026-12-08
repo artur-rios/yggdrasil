@@ -180,8 +180,10 @@ class RoleTests(TelemetryTestCase):
             self.assertTrue(all(step["datasourceUid"] in ("prometheus-local", "loki-local", "__expr__")
                                 for step in rule["data"]), rule["uid"])
 
-        for name in ("contact-points.yml", "policies.yml", "templates.yml"):
-            self.assertFalse(rendered.exists(f"grafana/provisioning/alerting/{name}"), name)
+        alerting = "grafana/provisioning/alerting"
+        self.assertNotIn("contactPoints", rendered.yaml(f"{alerting}/contact-points.yml"))
+        self.assertNotIn("policies", rendered.yaml(f"{alerting}/policies.yml"))
+        self.assertNotIn("templates", rendered.yaml(f"{alerting}/templates.yml"))
         self.assertEqual(json.loads(rendered.text("prometheus/watchdog.json")), [])
         self.assertEqual(rendered.text("textfile/users.prom"), "")
         self.assertEqual(sorted(p.name for p in (rendered.root / "grafana/dashboards").iterdir()), [])
@@ -198,7 +200,8 @@ class RoleTests(TelemetryTestCase):
         # The data sources provisioned before this renderer were named Prometheus and Loki (uids prometheus,
         # loki), the Prometheus one the default: left in Grafana's database they would be a second default.
         deleted = self.render(DOMAIN).yaml("grafana/provisioning/datasources/datasources.yml")["deleteDatasources"]
-        self.assertEqual(deleted, [{"name": "Prometheus", "orgId": 1}, {"name": "Loki", "orgId": 1}])
+        self.assertEqual(deleted[:2], [{"name": "Prometheus", "orgId": 1}, {"name": "Loki", "orgId": 1}])
+
 
     def test_given_remote_settings_when_rendered_then_viewer_with_four_sources_and_rules_for_both_servers(self):
         settings = {**DOMAIN, **REMOTE}
@@ -208,8 +211,10 @@ class RoleTests(TelemetryTestCase):
 
         sources = rendered.datasources()
         self.assertEqual(set(sources), {"prometheus-local", "loki-local", "prometheus-remote", "loki-remote"})
-        self.assertEqual(sources["prometheus-local"]["name"], "Prometheus (devops)")
-        self.assertEqual(sources["loki-remote"]["name"], "Loki (apps)")
+        # Named by key, not by server name: Grafana 12.1 deletes a data source only by its name, and a host
+        # that stops being a viewer no longer knows the remote server's name.
+        self.assertEqual(sources["prometheus-local"]["name"], "Prometheus (local)")
+        self.assertEqual(sources["loki-remote"]["name"], "Loki (remote)")
         for uid in ("prometheus-remote", "loki-remote"):
             source = sources[uid]
             self.assertEqual(source["url"], "https://telemetry.techcraftsmen.net/")
@@ -279,6 +284,59 @@ class RoleTests(TelemetryTestCase):
         url = "https://grafana-dev.techcraftsmen.net/api/health"
         self.assert_refused({**DOMAIN, "TELEMETRY_WATCHDOG_URL": url}, "TELEMETRY_WATCHDOG_URL", "TELEMETRY_USERS")
         self.assert_refused({**DOMAIN, **REMOTE, "TELEMETRY_WATCHDOG_URL": url}, "TELEMETRY_WATCHDOG_URL")
+
+
+class DeletionTests(TelemetryTestCase):
+    """Grafana keeps a provisioned object that drops out of the files: each one the renderer can produce and
+    does not this time is deleted, by the key Grafana 12.1 accepts (data sources by name, rules by uid)."""
+
+    ALERTING = "grafana/provisioning/alerting"
+
+    def deletions(self, rendered):
+        rules = rendered.yaml(f"{self.ALERTING}/rules.yml").get("deleteRules", [])
+        sources = rendered.yaml("grafana/provisioning/datasources/datasources.yml")["deleteDatasources"]
+        return ({entry["uid"] for entry in rules if entry["orgId"] == 1},
+                [entry["name"] for entry in sources if entry["orgId"] == 1],
+                rendered.yaml(f"{self.ALERTING}/contact-points.yml").get("deleteContactPoints", []),
+                rendered.yaml(f"{self.ALERTING}/templates.yml").get("deleteTemplates", []),
+                rendered.yaml(f"{self.ALERTING}/policies.yml").get("resetPolicies", []))
+
+    def test_given_a_single_machine_when_rendered_then_every_remote_object_and_telegram_are_deleted(self):
+        rendered = self.render(DOMAIN)
+        rules, sources, points, templates, policies = self.deletions(rendered)
+        self.assertEqual(rules, {f"remote-{slug}" for slug in telemetry_config.RULE_SLUGS}
+                         | {"remote-telemetry", "local-watchdog"})
+        self.assertEqual(sources, ["Prometheus", "Loki", "Prometheus (remote)", "Loki (remote)"])
+        self.assertEqual(points, [{"orgId": 1, "uid": "telegram"}])
+        self.assertEqual(templates, [{"orgId": 1, "name": "yggdrasil.message"}])
+        self.assertEqual(policies, [1])
+        self.assertFalse(rules & set(rendered.rules()))
+
+    def test_given_a_viewer_with_telegram_when_rendered_then_nothing_of_its_own_is_deleted_but_the_watchdog(self):
+        rendered = self.render({**DOMAIN, **REMOTE, **TELEGRAM})
+        rules, sources, points, templates, policies = self.deletions(rendered)
+        self.assertEqual(rules, {"local-watchdog"})
+        self.assertEqual(sources, ["Prometheus", "Loki"])
+        self.assertEqual((points, templates, policies), ([], [], []))
+        self.assertEqual(len(rendered.rules()), 2 * len(telemetry_config.RULE_SLUGS) + 1)
+
+    def test_given_a_watched_host_when_rendered_then_every_resource_and_application_rule_of_both_servers_is_deleted(self):
+        rendered = self.render({**DOMAIN, **WATCHED, "TELEMETRY_WATCHDOG_URL": "https://grafana-dev.techcraftsmen.net/api/health"})
+        rules, sources, *_ = self.deletions(rendered)
+        self.assertEqual(rules, {f"{key}-{slug}" for key in ("local", "remote") for slug in telemetry_config.RULE_SLUGS}
+                         | {"remote-telemetry"})
+        self.assertEqual(sources, ["Prometheus", "Loki", "Prometheus (remote)", "Loki (remote)"])
+        self.assertEqual(set(rendered.rules()), {"local-watchdog"})
+
+    def test_given_any_role_when_rendered_then_every_rule_is_one_the_others_would_delete(self):
+        # The deletable set is complete: whatever one role renders, another role's render deletes.
+        roles = [{**DOMAIN}, {**DOMAIN, **REMOTE}, {**DOMAIN, **WATCHED, "TELEMETRY_WATCHDOG_URL": "https://x.example.com/"}]
+        rendered = [set(self.render(settings).rules()) for settings in roles]
+        deleted = [self.deletions(self.render(settings))[0] for settings in roles]
+        everything = set().union(*rendered)
+        for own, gone in zip(rendered, deleted):
+            self.assertEqual(own | gone, everything)
+            self.assertFalse(own & gone)
 
 
 class SettingsTests(TelemetryTestCase):
