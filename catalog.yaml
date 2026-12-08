@@ -901,6 +901,8 @@ systems:
         name: Status API
         kind: platform
         health: http://status:8080/healthz
+        metrics: status:8081
+        metricsPath: /internal/metrics
         container: { project: yggdrasil, service: status }
       - id: console
         name: Console

@@ -53,6 +53,10 @@ public static class Endpoints
         // The targets come from the catalog alone, so they are ready before the first refresh and
         // do not change while the process lives.
         internalApi.MapGet("/prometheus/targets", (HostCatalog catalog) => Results.Ok(PrometheusTargets.From(catalog)));
+
+        // Never 503: "not ready" is itself a metric, so an alert can tell a starting API from a dead one.
+        internalApi.MapGet("/metrics", (StatusSnapshotStore store) =>
+            Results.Text(HealthMetrics.Render(store.Current), HealthMetrics.ContentType));
     }
 
     // 503 with Retry-After rather than a snapshot of "unknown": the process has not looked yet, and

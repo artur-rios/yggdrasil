@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **The status API publishes application health as metrics.** `GET /internal/metrics` (internal port) gives
+  `yggdrasil_application_status` per application, environment and status, with `yggdrasil_status_ready` and
+  `yggdrasil_status_last_refresh_timestamp_seconds`, and Prometheus scrapes it as the `status` component.
+
 ## [0.14.1] - 2026-12-08
 
 ### Added

@@ -340,6 +340,24 @@ One element of `systems`, shaped as above. `404` for an unknown id, and for a sy
 
 Groups follow the catalog: systems, then their applications, then each application's environments. The targets of a stopped on-demand environment are listed too, and are `up == 0` in Prometheus while it is stopped.
 
+## `GET /internal/metrics` (port 8081)
+
+The latest snapshot as [Prometheus text exposition](https://prometheus.io/docs/instrumenting/exposition_formats/) (`Content-Type: text/plain; version=0.0.4; charset=utf-8`), scraped by Prometheus as the `status` platform component (`metrics: status:8081`, `metricsPath: /internal/metrics` in the catalog). It is what the alert rules read to say that an application is down: a stopped application has nothing to scrape, and its absence alone cannot tell "down" from "not deployed" or "stopped on purpose". It answers `200` from the start, never `503`: before the first refresh `yggdrasil_status_ready` is `0` and nothing else is given.
+
+| Metric | Labels | Value |
+|---|---|---|
+| `yggdrasil_status_ready` | | `0` before the first refresh has completed, `1` after |
+| `yggdrasil_status_last_refresh_timestamp_seconds` | | `generatedAt` as Unix seconds; absent before the first refresh |
+| `yggdrasil_application_status` | `system`, `app`, `kind`, `environment`, `on_demand`, `status` | `1` for the application's current status, `0` for each of the others |
+
+All three are gauges. For each application in each environment there is one `yggdrasil_application_status` series per status: `up`, `degraded`, `down`, `not_deployed`, `unknown` and `stopped`. `kind` is `api`, `web` or `worker`; `on_demand` is `"true"` or `"false"`, the environment's `onDemand`. A platform component (`kind="platform"`) serves the whole host, so it is given once, without the `environment` and `on_demand` labels, with its status in the first environment that is not on demand (else the first). Series follow the snapshot's order: systems, then environments, then applications.
+
+```
+yggdrasil_application_status{system="heimdall",app="heimdall-api",kind="api",environment="production",on_demand="false",status="down"} 1
+yggdrasil_application_status{system="heimdall",app="heimdall-api",kind="api",environment="production",on_demand="false",status="up"} 0
+yggdrasil_application_status{system="yggdrasil",app="traefik",kind="platform",status="up"} 1
+```
+
 ## How probing works
 
 A background loop refreshes every application in every environment of the host every 15 s (`YGGDRASIL_STATUS_INTERVAL_SECONDS`), with the probes running in parallel. Requests are answered from the latest results and never wait for a probe (except `POST /api/status/refresh`, which waits for the detailed health fetch, at most 5 s); `generatedAt` is the time of the last completed refresh. A refresh that fails keeps the previous results, so a `generatedAt` that stops advancing means refreshes are failing: see `docker logs yggdrasil-status-1`.
