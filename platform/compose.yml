@@ -220,8 +220,86 @@ services:
       # platform.sh picks the file: discovery through the status API with the apps profile, else the
       # platform's own targets written out.
       - ./prometheus/${PROMETHEUS_CONFIG_FILE:-prometheus.yml}:/etc/prometheus/prometheus.yml:ro
+      # What scripts/platform.sh renders from the telemetry settings: the URLs the watchdog job probes.
+      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/prometheus:/etc/prometheus/telemetry:ro
       - prometheus:/prometheus
     # Not routed and not published: only Grafana reads it, over the telemetry network.
+    networks:
+      - telemetry
+      - prometheus-docker
+    depends_on:
+      - prometheus-docker-proxy
+
+  prometheus-docker-proxy:
+    # Prometheus' docker_sd_configs (the containers job, which names every container's cgroup for the
+    # dashboards): the API version (/_ping), the container list and the network list. Not the inspect,
+    # which carries every container's environment, and not the logs: Prometheus only needs the labels.
+    <<: *socket-proxy
+    command:
+      - -allowfrom=prometheus
+      - -allowGET=(/v1\.[0-9]+)?/(_ping|containers/json|networks)
+    networks:
+      - prometheus-docker
+
+  node-exporter:
+    # The host's own CPU, memory, disk and network, for the dashboards. Not host networking: the
+    # network counters come from /proc/1/net, the host's namespace as the engine's first process sees
+    # it, mounted over the container's own /proc/net, and netlink is off because it would ask the
+    # container's namespace instead. The textfile directory holds yggdrasil_user_info (which uid is
+    # which user), rendered by scripts/platform.sh.
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    logging: *logging
+    read_only: true
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/root
+      - --no-collector.netdev.netlink
+      - --collector.textfile.directory=/textfile
+    volumes:
+      - /proc:/host/proc:ro
+      - /proc/1/net:/host/proc/net:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/textfile:/textfile:ro
+    networks:
+      - telemetry
+
+  cadvisor:
+    # CPU and memory per container and per user. It reads the cgroups, not the Docker socket: under
+    # a rootless engine the containers live in the user's slice (user.slice/user-<uid>.slice/...), and
+    # `cgroup: host` is what lets it see them. Only the two series the dashboards use are kept
+    # (Prometheus drops the rest, see prometheus.yml); the metric groups the dashboards never read are
+    # turned off here so they are not even collected.
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    restart: unless-stopped
+    logging: *logging
+    read_only: true
+    cgroup: host
+    command:
+      - --docker_only=false
+      - --housekeeping_interval=15s
+      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp,disk,diskIO
+    volumes:
+      - /sys:/sys:ro
+      - /:/rootfs:ro
+    networks:
+      - telemetry
+
+  blackbox:
+    # Two jobs of Prometheus use it. The containers job scrapes its own /metrics once per container
+    # and keeps the build info as yggdrasil_container_info, which is how a container id from cAdvisor
+    # gets its name, stack and environment. The watchdog job asks it to probe the URLs of
+    # watchdog.json (prometheus/blackbox.yml has the module).
+    image: prom/blackbox-exporter:v0.27.0
+    restart: unless-stopped
+    logging: *logging
+    read_only: true
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./prometheus/blackbox.yml:/etc/blackbox/blackbox.yml:ro
     networks:
       - telemetry
 
@@ -509,6 +587,8 @@ networks:
   traefik-docker:
     internal: true
   alloy-docker:
+    internal: true
+  prometheus-docker:
     internal: true
 
 volumes:

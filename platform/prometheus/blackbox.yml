@@ -1,0 +1,11 @@
+# The blackbox exporter's one module, for the watchdog job of prometheus.yml: a URL is up when it
+# answers with a 2xx status (after any redirect) within the timeout. Prometheus' own scrape timeout
+# for the job (10s by default) is the outer limit, so this one is a little under it.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      follow_redirects: true
+      preferred_ip_protocol: ip4

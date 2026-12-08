@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The status API publishes application health as metrics.** `GET /internal/metrics` (internal port) gives
   `yggdrasil_application_status` per application, environment and status, with `yggdrasil_status_ready` and
   `yggdrasil_status_last_refresh_timestamp_seconds`, and Prometheus scrapes it as the `status` component.
+- **Each host's Prometheus collects the host's and the containers' usage.** node-exporter (the host's CPU, memory,
+  disk and network), cAdvisor (CPU and memory per user and per container, read from the cgroups, not the Docker
+  socket) and the blackbox exporter join the platform as catalog components. Two jobs join them: `containers`,
+  which publishes `yggdrasil_container_info` (name, stack, service and environment of each container, read through
+  its own read-only socket proxy), and `watchdog`, which probes the URLs of telemetry's `watchdog.json`.
 
 ## [0.14.1] - 2026-12-08
 
