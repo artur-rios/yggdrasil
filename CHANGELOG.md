@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **techcraftsmen.com.br and techcraftsmen.dev point to the company page.** Both domains, with and without `www.`,
+  redirect permanently to `https://www.techcraftsmen.net`: `techcraftsmen.dev` keeping the path, and
+  `techcraftsmen.com.br` to the site in Brazilian Portuguese (`/` to `/pt-br`, `/about` to `/pt-br/about`; a path
+  under `/pt-br` or `/en`, or a file, keeps its path). Two Traefik file routers,
+  [techcraftsmen-dev.yml](platform/traefik/dynamic/techcraftsmen-dev.yml) and
+  [techcraftsmen-com-br.yml](platform/traefik/dynamic/techcraftsmen-com-br.yml), as for artur-rios.com.
+  `scripts/cloudflare_dns.py` makes both zones' records as it does the others'. The Application Server serves them
+  once they are in `EXTRA_DOMAINS`, after the zones are on Cloudflare and the token reaches them:
+  [hosts.md, A domain that only redirects](docs/hosts.md#a-domain-that-only-redirects).
+
 ### Fixed
 
 - **Starting an environment again after a PostgreSQL upgrade.** `scripts/postgres-upgrade.sh upgrade` ended with a
