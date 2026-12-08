@@ -13,7 +13,7 @@ like) in one catalog file. yggdrasil then:
   - on the host that runs the environment, which may run others too
 - **Rolls back** to the previous image when a deploy doesn't become healthy.
 - **Serves applications** behind Traefik with Let's Encrypt wildcard certificates (DNS-01, any DNS provider).
-- **Monitors everything**: Prometheus metrics and Loki logs, in Grafana.
+- **Monitors everything**: Prometheus metrics and Loki logs, in Grafana, with dashboards for both servers and alerts to Telegram ([docs/monitoring.md](docs/monitoring.md)).
 - **Runs environments on demand**: development and homologation can stay stopped until someone uses them (`ygg env start development`), next to an always-on production.
 - **Shows it all in a console** for the web, Windows and Android. Each system has a status per environment; expand it to see each application's health, version, commit, deploy time and container state.
 

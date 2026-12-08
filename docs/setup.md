@@ -800,7 +800,7 @@ rm <app>.private-key.pem
 | `ACME_DNS_PROVIDER` | `cloudflare`, `duckdns`, ... |
 | `ACME_CA_SERVER` | **Uncomment** it (remove the `#`): the staging CA, for this first run |
 | `TRAEFIK_DASHBOARD_USERS` | `admin:` and a password hash, in single quotes. See below |
-| `GRAFANA_ADMIN_PASSWORD` | A password for Grafana's `admin` user |
+| `GRAFANA_ADMIN_PASSWORD` | A password for Grafana's `admin` user. The dashboards, alerts and Telegram settings are optional and come later: [monitoring.md](monitoring.md) |
 | `YGGDRASIL_STATUS_TOKEN` | A random token, at least 32 characters. Compose wants it on every machine, even one without the status API; the console needs it where there is one: keep a copy in your password manager |
 | `JENKINS_URL` | `https://jenkins.<DOMAIN>/` |
 | `JENKINS_ADMIN_PASSWORD` | A password for the Jenkins `admin` user |
@@ -2236,7 +2236,7 @@ A system is only a grouping: add it with its applications to `catalog.yaml`, the
 
 ## Observability
 
-- **Grafana** at `https://grafana.<DOMAIN>`, with Prometheus and Loki provisioned. Good starting dashboards to import: *ASP.NET Core* (19924), *Traefik* (17346), *Jenkins* (9964).
+- **Grafana** at `https://grafana.<DOMAIN>`, with Prometheus and Loki provisioned, and the yggdrasil dashboards and alerts ([monitoring.md](monitoring.md): both servers in one tab, Telegram notifications). Good starting dashboards to import: *ASP.NET Core* (19924), *Traefik* (17346), *Jenkins* (9964); choose `Prometheus (local)` as the data source. A dashboard imported before the data sources were renamed (they were `Prometheus` and `Loki`) must be imported again ([monitoring.md](monitoring.md#upgrading)).
 - **Metrics**: every catalog application with `metrics` is scraped, once per environment of the host, labelled `system`, `app`, `kind` and `environment`, through the status API's service discovery. Platform components are scraped once, without `environment`. Serve metrics on a port that is neither published nor routed.
 - **Logs**: Alloy ships the stdout of every container Compose started (the platform's and the applications') to Loki, kept 31 days, labelled `environment` (from the container's `yggdrasil.environment` label; platform containers have none), `stack` (the Compose project, `<application>-<environment>`), `service`, `container` and `level` (read from JSON logs' `Level`/`level`). For example: `{environment="production", stack="shop-api-production"} | json | Level="Error"`. A container started with a plain `docker run` (the backup's and `volumes.sh`'s `tar` of a volume, which writes the archive to its stdout) is not shipped.
 

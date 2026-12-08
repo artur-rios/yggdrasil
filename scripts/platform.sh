@@ -18,6 +18,9 @@
 # after the command, reads that copy instead), or from <secrets>/platform.env and acme.env on a host
 # without a store, secrets being $YGG_SECRETS_DIR (default /etc/yggdrasil). Template:
 # env/platform.env.example.
+#
+# YGG_PASSWD_FILE (default /etc/passwd) is the accounts file the telemetry tree's users.prom is rendered
+# from; only the tests set it.
 set -euo pipefail
 
 die() { echo "platform: $*" >&2; exit 1; }
@@ -105,8 +108,10 @@ if [[ -n "$last_good" ]]; then
   env_file="$secrets/last-good/platform.env"
   acme_file="$secrets/last-good/acme.env"
   traefik_file="$secrets/last-good/traefik.yml"
+  telemetry_dir="$secrets/last-good/telemetry"
   [[ -f "$env_file" ]] || die "no last-good copy in $secrets/last-good (one is saved by every successful 'platform.sh up' from the store)"
   [[ -f "$traefik_file" ]] || die "the last-good copy in $secrets/last-good has no traefik.yml (saved by a 'platform.sh up' from before Traefik's config was a file); run 'platform.sh up' once from the store"
+  [[ -d "$telemetry_dir" ]] || die "the last-good copy in $secrets/last-good has no telemetry tree (saved by a 'platform.sh up' from before the monitoring dashboards); run 'platform.sh up' once from the store"
   echo "platform: starting from the last-good copy in $secrets/last-good, not the variables store" >&2
 elif [[ -f "$secrets/vars.db" ]]; then
   # Only the platform's own values: an application's broken reference is its deploy's problem.
@@ -174,15 +179,95 @@ publish_traefik_config() {
   use_traefik_config
 }
 
+# The telemetry tree: Grafana's provisioning and dashboards, and the small inputs of Prometheus and
+# node-exporter (the watchdog's targets, which uid is which user), rendered from the settings by
+# scripts/telemetry_config.py, which explains each setting and refuses a wrong one. Compose
+# bind-mounts parts of it, so it lives where Traefik's file does: only `up` publishes one
+# (publish_telemetry_config), the other commands get a copy in the run directory, and --last-good
+# reuses the copy kept with the rest, without rendering.
+#
+# A bind mount holds on to the directory it was given, not to the path, so a directory a container
+# mounts is never replaced or deleted under it. The live trees are content-addressed:
+# <secrets>/telemetry/<hash>, the hash being the tree's own (use_telemetry_config). `up` renders into
+# a temporary directory next to them and renames it to its hash; when that directory exists already,
+# the identical tree is in use and the new render is discarded, so an `up` with nothing changed
+# leaves every mounted directory as it is. A changed tree is a new path and a new hash, which is also
+# a label on the containers that mount it (compose.yml), and that is what makes `up` recreate them.
+# The older trees are removed only once Compose has succeeded (prune_telemetry_trees): a failed `up`
+# leaves the containers that still run on the previous tree their files.
+#
+# The tree is world-readable (chmod a+rX, whatever the umask): the three images run as users of
+# their own, which are "other" to the files. <secrets> itself stays private to this user: Docker
+# resolves a bind mount's source as the engine's owner, so only the mounted tree needs to be readable.
+#
+# render_telemetry_config <directory>: renders into a new directory there and points telemetry_dir at it.
+render_telemetry_config() {
+  local partial
+  partial=$(mktemp -d "$1/.render.XXXXXX") || die "cannot write the telemetry configuration in $1 (is it yours? run platform.sh as ygg)"
+  cleanup_paths+=("$partial")
+  # The settings go in the renderer's environment, from the same file Compose reads.
+  # shellcheck source=/dev/null
+  (set -a; . "$env_file"; python3 "$root/scripts/telemetry_config.py" --out "$partial" --passwd "${YGG_PASSWD_FILE:-/etc/passwd}") \
+    || die "could not render the telemetry configuration from $env_file (see above)"
+  chmod -R a+rX "$partial"
+  telemetry_dir=$partial
+}
+
+# The tree Compose is given: its path, and its hash (sha256 over the paths and contents of its files,
+# so a changed file or a renamed one changes it).
+use_telemetry_config() {
+  export YGG_TELEMETRY_DIR="$telemetry_dir"
+  YGG_TELEMETRY_HASH=$(cd "$telemetry_dir" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1) \
+    || die "cannot read $telemetry_dir"
+  export YGG_TELEMETRY_HASH
+}
+
+# `up`, once its checks passed: the rendered tree becomes <secrets>/telemetry/<hash>, or is
+# discarded when that exists already.
+publish_telemetry_config() {
+  [[ -n "$last_good" ]] && return
+  local live="$secrets/telemetry/$YGG_TELEMETRY_HASH"
+  if [[ -e "$live" ]]; then
+    rm -rf "$telemetry_dir"
+  else
+    mv "$telemetry_dir" "$live"
+  fi
+  telemetry_dir=$live
+  export YGG_TELEMETRY_DIR="$telemetry_dir"
+}
+
+# `up`, once Compose has succeeded: the trees no container mounts any more, and the renders an
+# earlier run left behind.
+prune_telemetry_trees() {
+  [[ -z "$last_good" ]] || return 0
+  local entry
+  for entry in "$secrets/telemetry"/* "$secrets/telemetry"/.[!.]*; do
+    [[ -e "$entry" && "$entry" != "$telemetry_dir" ]] && rm -rf "$entry"
+  done
+  return 0
+}
+
 if [[ -n "$last_good" ]]; then
   :
 elif [[ -n "$brings_up" ]]; then
   render_traefik_config "$secrets"
+  mkdir -p "$secrets/telemetry"
+  chmod a+rx "$secrets/telemetry"
+  render_telemetry_config "$secrets/telemetry"
 else
   [[ -n "$render_dir" ]] || run_dir
   render_traefik_config "$render_dir"
+  render_telemetry_config "$render_dir"
 fi
 use_traefik_config
+use_telemetry_config
+# The route to Prometheus and Loki is on when the settings have users for it.
+# shellcheck source=/dev/null
+if [[ -n "$(set -a; . "$env_file"; echo "${TELEMETRY_USERS:-}")" ]]; then
+  export YGG_TELEMETRY_ROUTE=true
+else
+  export YGG_TELEMETRY_ROUTE=false
+fi
 
 compose() { docker compose --env-file "$env_file" -f "$root/platform/compose.yml" "$@"; }
 
@@ -387,6 +472,7 @@ bring_up() {
   # The agent's deploy locks (scripts/deploy.sh): the agent's container root is this user.
   install -d -m 700 "$secrets/locks"
   publish_traefik_config
+  publish_telemetry_config
   if [[ -n "$credentials_rendered" ]]; then
     mv -f "$credentials_rendered" "$secrets/jenkins-credentials.yaml"
   else
@@ -399,12 +485,22 @@ bring_up() {
   fi
   compose up --detach --build --remove-orphans --wait
   compose ps
+  prune_telemetry_trees
   if [[ "$profiles" == *,jenkins,* && "$(compose ps --quiet jenkins 2>/dev/null || true)" != "$controller" ]]; then
     load_new_jobs
   fi
   if [[ -n "$from_store" ]]; then
     install -d -m 700 "$secrets/last-good"
     install -m 600 "$env_file" "$acme_file" "$traefik_file" "$secrets/last-good/"
+    # A copy of the tree in use, replaced only when it differs: a `--last-good` run mounts that copy,
+    # and an identical one is left under it.
+    if ! diff -r "$telemetry_dir" "$secrets/last-good/telemetry" >/dev/null 2>&1; then
+      rm -rf "$secrets/last-good/.telemetry.new" "$secrets/last-good/.telemetry.old"
+      cp -a "$telemetry_dir" "$secrets/last-good/.telemetry.new"
+      [[ ! -e "$secrets/last-good/telemetry" ]] || mv "$secrets/last-good/telemetry" "$secrets/last-good/.telemetry.old"
+      mv "$secrets/last-good/.telemetry.new" "$secrets/last-good/telemetry"
+      rm -rf "$secrets/last-good/.telemetry.old"
+    fi
   fi
 }
 

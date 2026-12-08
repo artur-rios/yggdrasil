@@ -8,14 +8,117 @@
 # no environment label. A target whose container is not running on this host (Jenkins on an
 # agent-only host, a stopped on-demand environment) just shows as down. Prometheus scrapes itself
 # through the same list: it is in the catalog like every other platform component.
+#
+# Two more jobs feed the dashboards, and prometheus-static.yml has them too: containers, which names
+# every container of this host's engine, and watchdog, which probes the URLs telemetry lists.
 
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
 scrape_configs:
+
   - job_name: catalog
     http_sd_configs:
       - url: http://status:8081/internal/prometheus/targets
         refresh_interval: 1m
+    # Only cAdvisor's series need this, and only these two of them. container_cpu_usage_seconds_total
+    # and container_memory_working_set_bytes are what the dashboards read, so every other series of
+    # the cadvisor application goes. The rules join the app label and the series' own label with ";"
+    # (an app label never has one), and RE2 has no negative lookahead, so "any other application" is
+    # spelled out: no first character c, or c without an a after it, and so on through "cadvisor".
+    metric_relabel_configs:
+      - source_labels: [app, __name__]
+        action: keep
+        regex: 'cadvisor;(?:container_cpu_usage_seconds_total|container_memory_working_set_bytes)|(?:(?:[^c;]|c[^a;]|ca[^d;]|cad[^v;]|cadv[^i;]|cadvi[^s;]|cadvis[^o;]|cadviso[^r;]|cadvisor[^;])[^;]*|c|ca|cad|cadv|cadvi|cadvis|cadviso|);.*'
+      # A cgroup is kept when it is the host's root, the system slice (what the services of the machine
+      # itself use), a user's slice or a container of the rootless engine in it, and dropped when it
+      # is anything else: a login session, an ssh service, a user's manager.
+      - source_labels: [app, id]
+        action: keep
+        regex: 'cadvisor;(?:|/|/system\.slice|/user\.slice/user-[0-9]+\.slice|/user\.slice/user-[0-9]+\.slice/user@[0-9]+\.service/user\.slice/docker-[0-9a-f]{64}\.scope)|(?:(?:[^c;]|c[^a;]|ca[^d;]|cad[^v;]|cadv[^i;]|cadvi[^s;]|cadvis[^o;]|cadviso[^r;]|cadvisor[^;])[^;]*|c|ca|cad|cadv|cadvi|cadvis|cadviso|);.*'
+      # The cgroup path is not a label anyone can group by: the uid of the user's slice and the 64-hex
+      # id of the container's scope are (yggdrasil_user_info and yggdrasil_container_info name them).
+      - source_labels: [id]
+        regex: '/user\.slice/user-([0-9]+)\.slice.*'
+        target_label: uid
+        replacement: '$1'
+      - source_labels: [id]
+        regex: '.*/docker-([0-9a-f]{64})\.scope'
+        target_label: container_id
+        replacement: '$1'
+      # The status API's own series (yggdrasil_application_status and the like) say which application
+      # they are about in system, app, kind and environment labels, and so does this job's target, which
+      # is the status API itself. Prometheus renames the clashing scraped labels to exported_<name>, which
+      # would leave every one of those series reading app="status". honor_labels is per job and would let
+      # any application override its own target's labels, so only these four are put back, and only when
+      # the series has them: a platform component's series has no environment, and its target has none.
+      - source_labels: [exported_system]
+        regex: '(.+)'
+        target_label: system
+        replacement: '$1'
+      - source_labels: [exported_app]
+        regex: '(.+)'
+        target_label: app
+        replacement: '$1'
+      - source_labels: [exported_kind]
+        regex: '(.+)'
+        target_label: kind
+        replacement: '$1'
+      - source_labels: [exported_environment]
+        regex: '(.+)'
+        target_label: environment
+        replacement: '$1'
+      - action: labeldrop
+        regex: 'exported_(?:system|app|kind|environment)'
 
+  # One info series per container of this host's engine, named from its Compose labels. The Docker
+  # discovery makes a target for each container (and network); every one is rewritten to the blackbox
+  # exporter's own /metrics, whose build info is a series that exists once per scrape, so it carries
+  # the container's labels as yggdrasil_container_info and nothing else of the exporter's.
+  - job_name: containers
+    scrape_interval: 60s
+    docker_sd_configs:
+      - host: tcp://prometheus-docker-proxy:2375
+    relabel_configs:
+      - source_labels: [__meta_docker_container_id]
+        target_label: container_id
+      - source_labels: [__meta_docker_container_name]
+        regex: '/?(.*)'
+        target_label: container
+      - source_labels: [__meta_docker_container_label_com_docker_compose_project]
+        target_label: stack
+      - source_labels: [__meta_docker_container_label_com_docker_compose_service]
+        target_label: service
+      - source_labels: [__meta_docker_container_label_yggdrasil_environment]
+        target_label: environment
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: __metrics_path__
+        replacement: /metrics
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: blackbox_exporter_build_info
+      - source_labels: [__name__]
+        target_label: __name__
+        replacement: yggdrasil_container_info
+      - action: labeldrop
+        regex: 'version|revision|branch|goversion|goarch|goos|tags'
+
+  # The URLs in telemetry's watchdog.json (a list of file_sd targets, empty when none is set), each
+  # probed by the blackbox exporter from this host: probe_success with the URL as the instance.
+  - job_name: watchdog
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    file_sd_configs:
+      - files: [/etc/prometheus/telemetry/watchdog.json]
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
