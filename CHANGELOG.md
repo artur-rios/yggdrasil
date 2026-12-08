@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-08
+
 ### Added
 
 - **techcraftsmen.com.br and techcraftsmen.dev point to the company page.** Both domains, with and without `www.`,
@@ -1873,7 +1875,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/artur-rios/yggdrasil/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/artur-rios/yggdrasil/compare/v0.13.24...v0.14.0
 [0.13.24]: https://github.com/artur-rios/yggdrasil/compare/v0.13.23...v0.13.24
 [0.13.23]: https://github.com/artur-rios/yggdrasil/compare/v0.13.22...v0.13.23
