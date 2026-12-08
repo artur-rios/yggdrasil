@@ -551,6 +551,232 @@
       }
     },
     {
+      "type": "timeseries",
+      "title": "API request rate by status class",
+      "description": "The API's own OpenTelemetry metrics (no data for applications without them).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (app, class) (label_replace(rate(http_server_request_duration_seconds_count{app=~\"$application\",environment=~\"$environment\"}[$__rate_interval]), \"class\", \"${1}xx\", \"http_response_status_code\", \"([1-5])..\"))",
+          "legendFormat": "{{app}} {{class}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "API p95 latency by route",
+      "description": "95th percentile of the API's request duration, per route.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{app=~\"$application\",environment=~\"$environment\"}[$__rate_interval])))",
+          "legendFormat": "{{http_route}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 16
+      }
+    },
+    {
+      "type": "table",
+      "title": "API routes with the most 5xx answers",
+      "description": "Over the time range.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (app, http_route) (increase(http_server_request_duration_seconds_count{app=~\"$application\",environment=~\"$environment\",http_response_status_code=~\"5..\"}[$__range])))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "links": [
+        {
+          "title": "Logs with these filters",
+          "url": "/d/yggdrasil-logs/logs?${server:queryparam}&${environment:queryparam}&${application:queryparam}&var-level=Error&var-level=Fatal&var-level=error&var-level=fatal&var-level=critical&${__url_time_range}"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "app": 0,
+              "http_route": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "app": "Application",
+              "http_route": "Route",
+              "Value": "5xx answers"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx answers"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "5xx answers",
+            "desc": true
+          }
+        ]
+      },
+      "id": 8,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 16
+      }
+    },
+    {
       "type": "logs",
       "title": "Error log lines",
       "datasource": {
@@ -586,12 +812,12 @@
         "showLabels": false,
         "showCommonLabels": false
       },
-      "id": 6,
+      "id": 9,
       "gridPos": {
         "h": 12,
         "w": 24,
         "x": 0,
-        "y": 16
+        "y": 24
       }
     }
   ]

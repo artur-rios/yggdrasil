@@ -22,11 +22,11 @@ GRAFANA = {"type": "datasource", "uid": "grafana"}
 
 # What a query may name: the contract of the collectors, the status API and Traefik.
 METRICS = re.compile(r"^(node_[A-Za-z0-9_]+|container_cpu_usage_seconds_total|container_memory_working_set_bytes"
-                     r"|yggdrasil_[a-z_]+|traefik_router_requests_total|up|probe_success)\Z")
+                     r"|yggdrasil_[a-z_]+|http_server_request_duration_seconds_(bucket|count)|traefik_router_requests_total|up|probe_success)\Z")
 WORDS = {
     "rate", "increase", "sum", "avg", "max", "min", "count", "topk", "by", "on", "ignoring", "without",
     "group_left", "group_right", "or", "and", "unless", "bool", "label_replace", "label_join", "time",
-    "clamp_min", "count_over_time", "sum_over_time", "bytes_over_time", "round", "abs", "vector",
+    "clamp_min", "histogram_quantile", "count_over_time", "sum_over_time", "bytes_over_time", "round", "abs", "vector",
 }
 
 
@@ -148,6 +148,21 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue([e for e in exprs if 'code=~"5.."' in e])
         logs = [e for _, e in queries(load("errors"))] + [e for _, e in queries(load("overview"))]
         self.assertTrue([e for e in logs if 'level=~"(?i)(error|fatal|critical)"' in e])
+
+    def test_given_the_errors_dashboard_when_read_then_it_has_the_apis_own_metrics_panels(self):
+        panels = {p["title"]: [t["expr"] for t in p["targets"]] for p in every_panel(load("errors"))}
+        rate = panels["API request rate by status class"][0]
+        self.assertIn("http_server_request_duration_seconds_count", rate)
+        self.assertIn('"class", "${1}xx", "http_response_status_code", "([1-5])..', rate)
+        latency = panels["API p95 latency by route"][0]
+        self.assertIn("histogram_quantile(0.95, sum by (le, http_route)", latency)
+        self.assertIn("http_server_request_duration_seconds_bucket", latency)
+        routes = panels["API routes with the most 5xx answers"][0]
+        self.assertIn("topk(10", routes)
+        self.assertIn('http_response_status_code=~"5.."', routes)
+        for expr in (rate, latency, routes):
+            self.assertIn("$application", expr)
+            self.assertIn("$environment", expr)
 
     def test_given_the_top_consumers_when_read_then_unnamed_containers_are_kept_as_user_and_short_id(self):
         exprs = [t["expr"] for p in every_panel(load("servers")) for t in p.get("targets", [])

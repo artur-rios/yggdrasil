@@ -532,6 +532,25 @@ class DashboardTests(TelemetryTestCase):
         self.assertEqual(dashboard["panels"][0]["targets"][0]["expr"],
                          'label_replace(up, "app", "$1", "router", "^(.+)-(development|homologation|production)(-[a-z0-9-]+)?@docker$")')
 
+    def test_given_a_dashboard_with_the_production_placeholder_when_rendered_then_it_has_the_rules_production_environments(self):
+        directory = self.write_fixture()
+        fixture = {**self.FIXTURE, "panels": [{"expr": 'up{environment=~"__PRODUCTION__"}'}]}
+        (directory / "fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+        rendered = self.render(DOMAIN, dashboards=directory)
+        dashboard = json.loads(rendered.text("grafana/dashboards/fixture.json"))
+        self.assertEqual(dashboard["panels"][0]["expr"], 'up{environment=~"production"}')
+        self.assertIn('environment=~"production"', expression(rendered.rules()["local-down"]))
+
+    def test_given_a_multi_server_variable_when_rendered_then_every_server_is_selected(self):
+        directory = self.write_fixture()
+        fixture = json.loads(json.dumps(self.FIXTURE))
+        fixture["templating"]["list"][0]["multi"] = True
+        (directory / "fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+        dashboard = json.loads(self.render({**DOMAIN, **REMOTE}, dashboards=directory).text("grafana/dashboards/fixture.json"))
+        server = dashboard["templating"]["list"][0]
+        self.assertEqual(server["current"], {"text": ["devops", "apps"], "value": ["local", "remote"]})
+        self.assertEqual([o["selected"] for o in server["options"]], [True, True])
+
     def test_given_a_dashboard_that_is_not_json_when_rendered_then_it_is_refused(self):
         directory = self.write_fixture()
         (directory / "broken.json").write_text("{", encoding="utf-8")
