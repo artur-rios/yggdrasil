@@ -104,7 +104,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "100 * sum by (mode) (rate(node_cpu_seconds_total{mode!=\"idle\"}[$__rate_interval])) / count(node_cpu_seconds_total{mode=\"idle\"})",
+          "expr": "100 * sum by (mode) (rate(node_cpu_seconds_total{mode!=\"idle\"}[$__rate_interval])) / on() group_left() count(node_cpu_seconds_total{mode=\"idle\"})",
           "legendFormat": "{{mode}}",
           "refId": "A",
           "range": true,

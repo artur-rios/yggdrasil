@@ -365,7 +365,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "node_load1 / count(count by (cpu) (node_cpu_seconds_total{mode=\"idle\"}))",
+          "expr": "node_load1 / on() group_left() count(count by (cpu) (node_cpu_seconds_total{mode=\"idle\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": true,

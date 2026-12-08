@@ -295,3 +295,22 @@ class QueryBehaviourTests(unittest.TestCase):
         expr = panel_expr("errors", "5xx ratio")
         self.evaluate(series, expr, [{"labels": '{app="a",environment="production"}', "value": 10},
                                      {"labels": '{app="c",environment="production"}', "value": 0}])
+
+    def node(self, metric, value, **labels):
+        """A node-exporter series as Prometheus stores it: with the catalog target's labels."""
+        labels = {"job": "catalog", "app": "node-exporter", "instance": "node-exporter:9100", **labels}
+        return metric + "{" + ",".join(f'{k}="{v}"' for k, v in labels.items()) + "}", value
+
+    def test_given_a_node_exporter_target_when_the_load_per_cpu_tile_runs_then_it_divides_by_the_cpu_count(self):
+        series = [self.node("node_load1", "3+0x30"),
+                  self.node("node_cpu_seconds_total", "0+60x30", cpu="0", mode="idle"),
+                  self.node("node_cpu_seconds_total", "0+60x30", cpu="1", mode="idle")]
+        self.evaluate(series, panel_expr("overview", "Load per CPU (1 minute)"), [
+            {"labels": '{job="catalog",app="node-exporter",instance="node-exporter:9100"}', "value": 1.5}])
+
+    def test_given_a_node_exporter_target_when_cpu_by_mode_runs_then_each_busy_mode_is_a_share_of_every_cpu(self):
+        series = [self.node("node_cpu_seconds_total", "0+60x30", cpu="0", mode="idle"),
+                  self.node("node_cpu_seconds_total", "0+60x30", cpu="1", mode="idle"),
+                  self.node("node_cpu_seconds_total", "0+30x30", cpu="0", mode="user"),
+                  self.node("node_cpu_seconds_total", "0+30x30", cpu="1", mode="user")]
+        self.evaluate(series, panel_expr("servers", "CPU by mode"), [{"labels": '{mode="user"}', "value": 50}])
