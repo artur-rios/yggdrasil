@@ -275,7 +275,9 @@ def datasources(server_list: list[tuple[str, str]], remote: dict | None) -> dict
         for kind, title, local_url in (("prometheus", "Prometheus", "http://prometheus:9090"),
                                        ("loki", "Loki", "http://loki:3100")):
             source = {"name": datasource_name(title, key), "uid": f"{kind}-{key}", "type": kind, "access": "proxy",
-                      "orgId": 1, "editable": False}
+                      "orgId": 1, "editable": False,
+                      # None of them holds rules, and the remote route answers 404 to the rules API.
+                      "jsonData": {"manageAlerts": False}}
             if key == "local":
                 source["url"] = local_url
                 if kind == "prometheus":
@@ -358,6 +360,17 @@ def router_labels(expr: str, router: str) -> str:
             f'"environment", "$2", "router", "{router}")')
 
 
+# The node-exporter target's labels: kept, the message would say "Application: node-exporter" of a memory alert.
+TARGET_LABELS = "app, system, kind, instance, job"
+
+# The status API unavailable, in three ways, as one series below 1: its target down (0), not ready (0: its
+# metrics answer yggdrasil_status_ready 0 before the first refresh), or no catalog target at all (absent gives 1,
+# less 1: Prometheus started while the API was unreachable, so http_sd gave nothing). A host whose catalog job
+# is the static file always has targets and no status API: none of the three, so no series (NoData is OK).
+STATUS_UNAVAILABLE = ('(up{job="catalog",app="status"} == 0) or yggdrasil_status_ready '
+                      'or (absent(up{job="catalog"}) - 1)')
+
+
 def status_expr(status: str, production: str) -> str:
     """A production application's (any kind) or a platform component's status series: 1 when it is that."""
     return (f'yggdrasil_application_status{{status="{status}",on_demand="false",environment=~"{production}"}} '
@@ -377,13 +390,14 @@ def resource_and_application_rules(key: str, name: str, production: str) -> list
             "gt", CPU_PERCENT, CPU_FOR,
             f'CPU at {{{{ printf "%.0f" .Values.B.Value }}}}% (alerts above {CPU_PERCENT}% for {CPU_FOR})'),
         rule(key, name, "memory", "Memory", prometheus_query(
-            prometheus, "100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes"),
+            prometheus, f"max without ({TARGET_LABELS}) "
+                        "(100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"),
             "lt", MEMORY_AVAILABLE_PERCENT, MEMORY_FOR,
             f'Available memory at {{{{ printf "%.1f" .Values.B.Value }}}}% (alerts below '
             f'{MEMORY_AVAILABLE_PERCENT}% for {MEMORY_FOR})'),
         rule(key, name, "disk", "Disk", prometheus_query(
-            prometheus, f"100 * (1 - node_filesystem_avail_bytes{{{FILESYSTEMS}}} "
-                        f"/ node_filesystem_size_bytes{{{FILESYSTEMS}}})"),
+            prometheus, f"max without ({TARGET_LABELS}) (100 * (1 - node_filesystem_avail_bytes{{{FILESYSTEMS}}} "
+                        f"/ node_filesystem_size_bytes{{{FILESYSTEMS}}}))"),
             "gt", DISK_PERCENT, DISK_FOR,
             f'{{{{ .Labels.mountpoint }}}} at {{{{ printf "%.0f" .Values.B.Value }}}}% full (alerts above '
             f'{DISK_PERCENT}% for {DISK_FOR})'),
@@ -415,8 +429,10 @@ def resource_and_application_rules(key: str, name: str, production: str) -> list
             f'The status API last refreshed {{{{ printf "%.0f" .Values.B.Value }}}} s ago (alerts above '
             f'{STATUS_STALE_SECONDS} s)'),
         rule(key, name, "status-down", "Status API down", prometheus_query(
-            prometheus, 'up{job="catalog",app="status"}'),
-            "lt", 1, STATUS_DOWN_FOR, f"Prometheus has not reached the status API for {STATUS_DOWN_FOR}"),
+            prometheus, STATUS_UNAVAILABLE),
+            "lt", 1, STATUS_DOWN_FOR,
+            f"Prometheus has not reached the status API, or it is not ready, or Prometheus has no targets "
+            f"from it, for {STATUS_DOWN_FOR}"),
     ]
 
 

@@ -224,9 +224,6 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(server["current"], {"text": "devops", "value": "local"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 PROMETHEUS_IMAGE = "prom/prometheus:v3.5.0"  # the one platform/compose.yml pins
 A, B, C = "a" * 64, "b" * 64, "c" * 64
@@ -243,9 +240,7 @@ def panel_expr(dashboard, title, index=0):
 
 @unittest.skipUnless(os.environ.get("YGG_DOCKER_TESTS") == "1" and shutil.which("docker"),
                      "set YGG_DOCKER_TESTS=1 to run promtool in Prometheus' image (needs Docker)")
-class QueryBehaviourTests(unittest.TestCase):
-    """The dashboards' own queries, evaluated by promtool on synthetic series."""
-
+class PromtoolCase(unittest.TestCase):
     def evaluate(self, series, expr, expected, at="20m"):
         with tempfile.TemporaryDirectory() as directory:
             os.chmod(directory, 0o755)
@@ -260,6 +255,12 @@ class QueryBehaviourTests(unittest.TestCase):
                 ["docker", "run", "--rm", "--entrypoint", "promtool", "-v", f"{directory}:/t:ro", PROMETHEUS_IMAGE,
                  "test", "rules", "/t/test.yml"], capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+@unittest.skipUnless(os.environ.get("YGG_DOCKER_TESTS") == "1" and shutil.which("docker"),
+                     "set YGG_DOCKER_TESTS=1 to run promtool in Prometheus' image (needs Docker)")
+class QueryBehaviourTests(PromtoolCase):
+    """The dashboards' own queries, evaluated by promtool on synthetic series."""
 
     def consumers(self, metric, value):
         info = [(f'yggdrasil_user_info{{uid="1001",user="alice",job="textfile"}}', "1+0x30"),
@@ -326,3 +327,49 @@ class QueryBehaviourTests(unittest.TestCase):
                   self.node("node_cpu_seconds_total", "0+30x30", cpu="0", mode="user"),
                   self.node("node_cpu_seconds_total", "0+30x30", cpu="1", mode="user")]
         self.evaluate(series, panel_expr("servers", "CPU by mode"), [{"labels": '{mode="user"}', "value": 50}])
+
+
+def rule_expr(slug):
+    """The first query of a rule the renderer makes for a server whose only production environment is production."""
+    rules = telemetry_config.resource_and_application_rules("local", "devops", "production")
+    return next(r for r in rules if r["uid"] == f"local-{slug}")["data"][0]["model"]["expr"]
+
+
+@unittest.skipUnless(os.environ.get("YGG_DOCKER_TESTS") == "1" and shutil.which("docker"),
+                     "set YGG_DOCKER_TESTS=1 to run promtool in Prometheus' image (needs Docker)")
+class StatusDownRuleTests(PromtoolCase):
+    """The status-down rule's query, with its condition (lt 1) as a comparison: what it returns is what fires."""
+
+    def firing(self, series, expected):
+        expr = f"({rule_expr('status-down')}) < 1"
+        self.evaluate(series, expr, expected)
+
+    def status(self, up="1", ready="1"):
+        labels = 'job="catalog",app="status",kind="platform",instance="status:8081"'
+        return [(f"up{{{labels}}}", f"{up}+0x30"), (f"yggdrasil_status_ready{{{labels}}}", f"{ready}+0x30")]
+
+    def test_given_a_healthy_status_api_when_the_rule_runs_then_nothing_fires(self):
+        self.firing(self.status(), [])
+
+    def test_given_a_status_api_down_when_the_rule_runs_then_it_fires(self):
+        # A down target has no ready series: Prometheus marks it stale.
+        self.firing(self.status(up="0")[:1], [
+            {"labels": '{__name__="up",app="status",instance="status:8081",job="catalog",kind="platform"}', "value": 0}])
+
+    def test_given_a_status_api_not_ready_when_the_rule_runs_then_it_fires(self):
+        self.firing(self.status(ready="0"), [
+            {"labels": '{__name__="yggdrasil_status_ready",app="status",instance="status:8081",job="catalog",'
+                       'kind="platform"}', "value": 0}])
+
+    def test_given_no_catalog_targets_at_all_when_the_rule_runs_then_it_fires(self):
+        # Prometheus started while the status API was unreachable: http_sd produced nothing.
+        self.firing([("up{job=\"prometheus\"}", "1+0x30")], [{"labels": '{job="catalog"}', "value": 0}])
+
+    def test_given_a_static_host_without_a_status_api_when_the_rule_runs_then_it_stays_quiet(self):
+        series = [('up{job="catalog",app="jenkins",kind="platform",system="yggdrasil"}', "1+0x30"),
+                  ('up{job="catalog",app="traefik",kind="platform",system="yggdrasil"}', "0+0x30")]
+        self.firing(series, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -583,6 +583,11 @@ class CatalogTests(TelemetryTestCase):
         self.assertIn('environment=~"production"', expression(rules["local-down"]))
 
 
+# What the status-down rule reads (see test_dashboards.QueryBehaviourTests for what it does on each series).
+STATUS_UNAVAILABLE = ('(up{job="catalog",app="status"} == 0) or yggdrasil_status_ready '
+                      'or (absent(up{job="catalog"}) - 1)')
+
+
 class RuleTests(TelemetryTestCase):
     def setUp(self):
         super().setUp()
@@ -625,13 +630,15 @@ class RuleTests(TelemetryTestCase):
         for rule, server, prometheus, _ in self.both("memory"):
             self.assert_pipeline(rule, prometheus)
             self.assert_rule(rule, server, "lt", 10, "10m")
-            self.assertEqual(expression(rule), "100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes")
+            self.assertEqual(expression(rule), "max without (app, system, kind, instance, job) "
+                                               "(100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)")
 
     def test_given_the_disk_rule_when_rendered_then_real_filesystems_above_85_percent_for_15m(self):
         for rule, server, prometheus, _ in self.both("disk"):
             self.assert_pipeline(rule, prometheus)
             self.assert_rule(rule, server, "gt", 85, "15m")
             expr = expression(rule)
+            self.assertTrue(expr.startswith("max without (app, system, kind, instance, job) ("), expr)
             self.assertIn("node_filesystem_avail_bytes{", expr)
             self.assertIn("node_filesystem_size_bytes{", expr)
             fstype = re.search(r'fstype=~"([^"]+)"', expr).group(1)
@@ -702,7 +709,18 @@ class RuleTests(TelemetryTestCase):
         for rule, server, prometheus, _ in self.both("status-down"):
             self.assert_pipeline(rule, prometheus)
             self.assert_rule(rule, server, "lt", 1, "5m")
-            self.assertEqual(expression(rule), 'up{job="catalog",app="status"}')
+            self.assertEqual(expression(rule), STATUS_UNAVAILABLE)
+            summary = rule["annotations"]["summary"]
+            for case in ("not reach", "not ready", "no targets"):
+                self.assertIn(case, summary)
+            self.assertNotIn("$", rule["title"] + "".join(rule["labels"].values()))
+
+    def test_given_the_provisioned_sources_when_rendered_then_grafana_is_told_not_to_ask_them_for_rules(self):
+        # Neither Prometheus nor Loki of this setup holds rules, and the remote route answers 404 to the
+        # rules API: without this, the alert rules page shows an error for them.
+        for sources in (self.render(DOMAIN).datasources(), self.render({**DOMAIN, **REMOTE}).datasources()):
+            for uid, source in sources.items():
+                self.assertIs(source["jsonData"]["manageAlerts"], False, uid)
 
     def test_given_a_viewer_when_rendered_then_telemetry_unreachable_alerts_on_errors_of_both_remote_sources(self):
         rule = self.viewer["remote-telemetry"]
