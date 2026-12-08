@@ -36,8 +36,9 @@ name: yggdrasil
 # interpolates the whole file whatever the active profiles are: an agent-only host would otherwise have to
 # define the controller's GitHub App settings. scripts/platform.sh checks them per profile instead.
 # DOCKER_SOCKET, PROMETHEUS_CONFIG_FILE, YGG_TRAEFIK_CONFIG_FILE, YGG_TRAEFIK_CONFIG_HASH,
-# YGG_JENKINS_CREDENTIALS_FILE, YGG_JENKINS_CREDENTIALS_HASH and YGG_JENKINS_CONFIG_HASH are exported by
-# scripts/platform.sh, not set in the env file.
+# YGG_TELEMETRY_DIR, YGG_TELEMETRY_HASH, YGG_TELEMETRY_ROUTE, YGG_JENKINS_CREDENTIALS_FILE,
+# YGG_JENKINS_CREDENTIALS_HASH and YGG_JENKINS_CONFIG_HASH are exported by scripts/platform.sh, not set in
+# the env file.
 
 x-logging: &logging
   # Docker's default json-file driver never rotates. Alloy reads the same files, so rotation here is
@@ -223,12 +224,33 @@ services:
       # What scripts/platform.sh renders from the telemetry settings: the URLs the watchdog job probes.
       - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/prometheus:/etc/prometheus/telemetry:ro
       - prometheus:/prometheus
-    # Not routed and not published: only Grafana reads it, over the telemetry network.
+    # Published only through the telemetry route below (when it is on, read-only paths and basic auth);
+    # otherwise only Grafana reads it, over the telemetry network.
     networks:
       - telemetry
       - prometheus-docker
     depends_on:
       - prometheus-docker-proxy
+    labels:
+      # The tree's hash (scripts/platform.sh): `up` swaps the directory by rename, and a bind mount holds
+      # on to the directory it was given, so only a recreate, which this label's change causes, makes the
+      # container see the new tree. Grafana and node-exporter carry it too.
+      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
+      # The read API for the other server's Grafana, at telemetry.DOMAIN, on only where TELEMETRY_USERS is
+      # set (scripts/platform.sh exports YGG_TELEMETRY_ROUTE). Loki is routed at the same host name;
+      # only the paths a Grafana data source uses get through, so no write, delete, reload or UI does. A $
+      # is written $$ because Compose would read it as a variable. Prometheus and Loki are on the
+      # telemetry network only, which Traefik also joins, so the router is told to use it.
+      traefik.enable: ${YGG_TELEMETRY_ROUTE:-false}
+      traefik.docker.network: telemetry
+      traefik.http.routers.telemetry-prometheus.rule: Host(`telemetry.${DOMAIN}`) && Method(`GET`, `POST`) && PathRegexp(`^/api/v1/(query|query_range|series|labels|label/[^/]+/values|metadata|status/buildinfo)$$`)
+      traefik.http.routers.telemetry-prometheus.entrypoints: websecure
+      traefik.http.routers.telemetry-prometheus.middlewares: telemetry-auth,secure-headers@file
+      traefik.http.routers.telemetry-prometheus.service: telemetry-prometheus
+      traefik.http.services.telemetry-prometheus.loadbalancer.server.port: "9090"
+      # htpasswd -nB <user>, comma-separated, single-quoted in the env file so Compose leaves its $ alone.
+      # The same definition on Loki: either service's labels may be the ones Traefik reads first.
+      traefik.http.middlewares.telemetry-auth.basicauth.users: ${TELEMETRY_USERS:-}
 
   prometheus-docker-proxy:
     # Prometheus' docker_sd_configs (the containers job, which names every container's cgroup for the
@@ -267,6 +289,9 @@ services:
       - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/textfile:/textfile:ro
     networks:
       - telemetry
+    labels:
+      # See Prometheus: the hash is what recreates the container when the tree is swapped.
+      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
 
   cadvisor:
     # CPU and memory per container and per user. It reads the cgroups, not the Docker socket: under
@@ -315,6 +340,16 @@ services:
       - loki:/loki
     networks:
       - telemetry
+    labels:
+      # The read API of Loki on the same route as Prometheus' (see there), GET only: no push, no delete.
+      traefik.enable: ${YGG_TELEMETRY_ROUTE:-false}
+      traefik.docker.network: telemetry
+      traefik.http.routers.telemetry-loki.rule: Host(`telemetry.${DOMAIN}`) && Method(`GET`) && PathRegexp(`^/loki/api/v1/(query|query_range|labels|label/[^/]+/values|series|index/stats|index/volume|index/volume_range|status/buildinfo)$$`)
+      traefik.http.routers.telemetry-loki.entrypoints: websecure
+      traefik.http.routers.telemetry-loki.middlewares: telemetry-auth,secure-headers@file
+      traefik.http.routers.telemetry-loki.service: telemetry-loki
+      traefik.http.services.telemetry-loki.loadbalancer.server.port: "3100"
+      traefik.http.middlewares.telemetry-auth.basicauth.users: ${TELEMETRY_USERS:-}
 
   alloy:
     # Ships the stdout of every container Compose started to Loki (not a one-off `docker run`'s:
@@ -363,8 +398,16 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_LOG_MODE: console
       GF_LOG_CONSOLE_FORMAT: json
+      # The two values the rendered provisioning names ($TELEGRAM_BOT_TOKEN, $TELEMETRY_REMOTE_PASSWORD):
+      # Grafana expands them itself, so the secrets are never written into the tree. The chat id is
+      # written there as it is.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEMETRY_REMOTE_PASSWORD: ${TELEMETRY_REMOTE_PASSWORD:-}
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      # Data sources, dashboards' provider, alert rules and Telegram, and the dashboards themselves:
+      # all rendered by scripts/platform.sh (scripts/telemetry_config.py) from the platform's settings.
+      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana:/var/lib/grafana
     networks:
       - edge
@@ -373,6 +416,8 @@ services:
       - prometheus
       - loki
     labels:
+      # See Prometheus: the hash is what recreates the container when the tree is swapped.
+      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
       traefik.enable: "true"
       traefik.http.routers.grafana.rule: Host(`grafana${PLATFORM_HOST_SUFFIX:-}.${DOMAIN}`)
       traefik.http.routers.grafana.entrypoints: websecure

@@ -46,6 +46,9 @@ class PlatformTests(unittest.TestCase):
                           'echo "DOCKER_HOST=${DOCKER_HOST:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "PROMETHEUS_CONFIG_FILE=${PROMETHEUS_CONFIG_FILE:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_TRAEFIK_CONFIG_HASH=${YGG_TRAEFIK_CONFIG_HASH:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          'echo "YGG_TELEMETRY_DIR=${YGG_TELEMETRY_DIR:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          'echo "YGG_TELEMETRY_HASH=${YGG_TELEMETRY_HASH:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          'echo "YGG_TELEMETRY_ROUTE=${YGG_TELEMETRY_ROUTE:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_CASC_CONFIG=${YGG_CASC_CONFIG:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "FORGE_URL=${FORGE_URL:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "FORGE_JENKINS_USER=${FORGE_JENKINS_USER:-}" >>"$FAKE_DOCKER_LOG"\n'
@@ -106,6 +109,10 @@ class PlatformTests(unittest.TestCase):
                         FAKE_ROOTLESS_INFO='["name=seccomp","name=rootless"]',
                         # The user's own engine, whoever runs the tests; the lookup's tests unset it.
                         DOCKER_HOST="unix:///run/user/1000/docker.sock")
+        # The accounts users.prom is rendered from: not this machine's.
+        self.passwd = self.temp / "passwd"
+        self.passwd.write_text("root:x:0:0::/root:/bin/bash\nalice:x:1001:1001::/home/alice:/bin/bash\n")
+        self.env["YGG_PASSWD_FILE"] = str(self.passwd)
         self.use_catalog("")
 
     def up(self, platform_env):
@@ -378,6 +385,131 @@ class PlatformTests(unittest.TestCase):
     def test_given_an_env_file_when_up_then_no_traefik_config_is_kept_without_a_store(self):
         self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
         self.assertFalse((self.secrets / "last-good").exists())
+
+    def telemetry_dir(self):
+        # The last call's: `up` checks the engine (`docker info`) before it publishes the live tree.
+        return pathlib.Path(re.findall(r"YGG_TELEMETRY_DIR=(\S*)", self.docker_calls())[-1])
+
+    def telemetry_hash(self):
+        return re.findall(r"YGG_TELEMETRY_HASH=(\S*)", self.docker_calls())[-1]
+
+    def telemetry_listing(self, directory):
+        return sorted((str(p.relative_to(directory)), p.read_bytes() if p.is_file() else None)
+                      for p in directory.rglob("*"))
+
+    def secrets_leftovers(self):
+        return sorted(p.name for p in self.secrets.iterdir() if "telemetry" in p.name)
+
+    def test_given_up_when_rendered_then_the_telemetry_tree_is_published_under_secrets_world_readable(self):
+        old_umask = os.umask(0o077)
+        self.addCleanup(os.umask, old_umask)
+        result = self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        live = self.secrets / "telemetry"
+        self.assertEqual(self.telemetry_dir(), live)
+        self.assertIn("alice", (live / "textfile" / "users.prom").read_text())
+        self.assertTrue((live / "grafana" / "provisioning" / "datasources" / "datasources.yml").is_file())
+        # Grafana, Prometheus and node-exporter read it as "other", whatever the umask of the user.
+        for path in [live, *live.rglob("*")]:
+            mode = path.stat().st_mode
+            self.assertTrue(mode & 0o004 and (not path.is_dir() or mode & 0o001), f"{path}: {oct(mode)}")
+        # No temporary directory of the render or the swap is left next to it.
+        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+        self.assertRegex(self.telemetry_hash(), r"^[0-9a-f]{64}$")
+
+    def test_given_two_runs_when_up_then_the_telemetry_path_and_hash_are_the_same_until_a_setting_changes(self):
+        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
+        first = (self.telemetry_dir(), self.telemetry_hash())
+        self.log.unlink()
+        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
+        self.assertEqual((self.telemetry_dir(), self.telemetry_hash()), first)
+        self.log.unlink()
+        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\nTELEMETRY_LOCAL_NAME=devops\n").returncode, 0)
+        # The path stays: the label on the services is what recreates them.
+        self.assertEqual(self.telemetry_dir(), first[0])
+        self.assertNotEqual(self.telemetry_hash(), first[1])
+        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+
+    def test_given_config_when_run_then_the_live_telemetry_tree_is_not_touched(self):
+        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
+        live = self.secrets / "telemetry"
+        before = self.telemetry_listing(live)
+        (self.secrets / "platform.env").write_text(
+            TRAEFIK_ENV + "ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\nTELEMETRY_LOCAL_NAME=devops\n")
+        for arguments in (["down"], ["ps"], ["logs", "traefik"], ["config"]):
+            self.log.unlink(missing_ok=True)
+            result = self.run_platform(*arguments)
+            self.assertEqual(result.returncode, 0, f"{arguments}: {result.stderr}")
+            self.assertEqual(self.telemetry_listing(live), before, arguments)
+            # Compose still gets a tree (it interpolates the whole file), rendered from the current settings.
+            self.assertNotEqual(self.telemetry_dir(), live, arguments)
+        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+
+    def test_given_a_settings_error_when_up_then_it_stops_before_compose_and_keeps_the_live_tree(self):
+        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
+        live = self.secrets / "telemetry"
+        before = self.telemetry_listing(live)
+        self.log.unlink()
+        # A bot token without a chat.
+        result = self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\nTELEGRAM_BOT_TOKEN=abc123\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("telemetry:", result.stderr)
+        self.assertEqual(self.docker_calls(), "")
+        self.assertEqual(self.telemetry_listing(live), before)
+        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+
+    def test_given_a_store_when_up_then_last_good_holds_the_telemetry_tree(self):
+        self.use_store({"ENVIRONMENTS": "production", "COMPOSE_PROFILES": "apps"}, {})
+        result = self.run_platform("up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        kept = self.secrets / "last-good" / "telemetry"
+        self.assertEqual(self.telemetry_listing(kept), self.telemetry_listing(self.secrets / "telemetry"))
+        self.assertIn("alice", (kept / "textfile" / "users.prom").read_text())
+        self.assertEqual(sorted(p.name for p in (self.secrets / "last-good").iterdir()),
+                         ["acme.env", "platform.env", "telemetry", "traefik.yml"])
+
+    def test_given_last_good_when_up_then_the_saved_telemetry_tree_is_used(self):
+        self.use_store({"ENVIRONMENTS": "production", "COMPOSE_PROFILES": "apps"}, {})
+        self.assertEqual(self.run_platform("up").returncode, 0)
+        kept = self.secrets / "last-good" / "telemetry"
+        (self.secrets / "vars.key").unlink()
+        # Settings the renderer would refuse: it is not called.
+        env_file = self.secrets / "last-good" / "platform.env"
+        env_file.write_text(env_file.read_text() + "TELEGRAM_BOT_TOKEN='abc123'\n")
+        self.log.unlink()
+        result = self.run_platform("up", "--last-good")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.telemetry_dir(), kept)
+        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+
+    def test_given_last_good_without_a_telemetry_tree_when_run_then_it_says_to_run_up_once(self):
+        self.use_store({"ENVIRONMENTS": "production", "COMPOSE_PROFILES": "apps"}, {})
+        self.assertEqual(self.run_platform("up").returncode, 0)
+        shutil.rmtree(self.secrets / "last-good" / "telemetry")
+        self.log.unlink()
+        result = self.run_platform("config", "--last-good")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no telemetry", result.stderr)
+        self.assertEqual(self.docker_calls(), "")
+
+    def test_given_telemetry_users_when_up_then_the_route_is_enabled(self):
+        result = self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\nTELEMETRY_USERS='ops:$2y$05$abcdefghij'\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("YGG_TELEMETRY_ROUTE=true", self.docker_calls())
+
+    def test_given_no_telemetry_users_when_up_then_the_route_is_disabled(self):
+        result = self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("YGG_TELEMETRY_ROUTE=false", self.docker_calls())
+
+    def test_given_a_rootful_engine_when_up_then_the_live_telemetry_tree_is_untouched(self):
+        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
+        before = self.telemetry_listing(self.secrets / "telemetry")
+        self.env["FAKE_DOCKER_INFO"] = '["name=seccomp"]'
+        result = self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\nTELEMETRY_LOCAL_NAME=devops\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.telemetry_listing(self.secrets / "telemetry"), before)
+        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
 
     def test_given_docker_host_when_up_then_compose_mounts_that_socket(self):
         self.env["DOCKER_HOST"] = "unix:///run/user/1001/docker.sock"
