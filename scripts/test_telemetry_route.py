@@ -44,8 +44,8 @@ class TelemetryRouteTests(unittest.TestCase):
     def allows(self, service, router, path, method="GET"):
         rule = self.rule(service, router)
         regex = re.search(r"PathRegexp\(`([^`]+)`\)", rule).group(1)
-        methods = re.search(r"Method\(([^)]+)\)", rule).group(1)
-        return bool(re.fullmatch(regex, path)) and f"`{method}`" in methods
+        methods = re.findall(r"Method\(`([A-Z]+)`\)", rule)
+        return bool(re.fullmatch(regex, path)) and method in methods
 
     def routes(self):
         return (("prometheus", "telemetry-prometheus", PROMETHEUS_ALLOWED, ["GET", "POST"], "9090"),
@@ -83,6 +83,13 @@ class TelemetryRouteTests(unittest.TestCase):
             for method in ("GET", "POST", "PUT", "DELETE", "PATCH"):
                 self.assertEqual(self.allows(service, router, allowed[0], method), method in methods,
                                  f"{service} {method}")
+
+    def test_given_each_rule_when_read_then_every_method_matcher_names_one_method_as_traefik_v3_requires(self):
+        # Traefik v3 refuses Method(`GET`, `POST`) ("unexpected number of parameters; got 2"), and with it the
+        # whole router: several methods are Method matchers joined by ||.
+        for service, router, _, _, _ in self.routes():
+            for arguments in re.findall(r"Method\(([^)]*)\)", self.rule(service, router)):
+                self.assertRegex(arguments, r"^`[A-Z]+`\Z", f"{service}: Method({arguments})")
 
     def test_given_the_routers_when_read_then_neither_takes_the_others_paths(self):
         for path in LOKI_ALLOWED:

@@ -243,7 +243,7 @@ services:
       # telemetry network only, which Traefik also joins, so the router is told to use it.
       traefik.enable: ${YGG_TELEMETRY_ROUTE:-false}
       traefik.docker.network: telemetry
-      traefik.http.routers.telemetry-prometheus.rule: Host(`telemetry.${DOMAIN}`) && Method(`GET`, `POST`) && PathRegexp(`^/api/v1/(query|query_range|series|labels|label/[^/]+/values|metadata|status/buildinfo)$$`)
+      traefik.http.routers.telemetry-prometheus.rule: Host(`telemetry.${DOMAIN}`) && (Method(`GET`) || Method(`POST`)) && PathRegexp(`^/api/v1/(query|query_range|series|labels|label/[^/]+/values|metadata|status/buildinfo)$$`)
       traefik.http.routers.telemetry-prometheus.entrypoints: websecure
       traefik.http.routers.telemetry-prometheus.middlewares: telemetry-auth,secure-headers@file
       traefik.http.routers.telemetry-prometheus.service: telemetry-prometheus
