@@ -45,7 +45,7 @@ class TelemetryRouteTests(unittest.TestCase):
         rule = self.rule(service, router)
         regex = re.search(r"PathRegexp\(`([^`]+)`\)", rule).group(1)
         methods = re.search(r"Method\(([^)]+)\)", rule).group(1)
-        return bool(re.search(regex, path)) and f"`{method}`" in methods
+        return bool(re.fullmatch(regex, path)) and f"`{method}`" in methods
 
     def routes(self):
         return (("prometheus", "telemetry-prometheus", PROMETHEUS_ALLOWED, ["GET", "POST"], "9090"),

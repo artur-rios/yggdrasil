@@ -46,6 +46,7 @@ class PlatformTests(unittest.TestCase):
                           'echo "DOCKER_HOST=${DOCKER_HOST:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "PROMETHEUS_CONFIG_FILE=${PROMETHEUS_CONFIG_FILE:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_TRAEFIK_CONFIG_HASH=${YGG_TRAEFIK_CONFIG_HASH:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          'if [[ " $* " == *" up --detach "* && -n "${FAKE_DOCKER_FAIL_UP:-}" ]]; then exit 1; fi\n'
                           'echo "YGG_TELEMETRY_DIR=${YGG_TELEMETRY_DIR:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_TELEMETRY_HASH=${YGG_TELEMETRY_HASH:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_TELEMETRY_ROUTE=${YGG_TELEMETRY_ROUTE:-}" >>"$FAKE_DOCKER_LOG"\n'
@@ -400,35 +401,77 @@ class PlatformTests(unittest.TestCase):
     def secrets_leftovers(self):
         return sorted(p.name for p in self.secrets.iterdir() if "telemetry" in p.name)
 
+    def trees(self):
+        return sorted(p.name for p in (self.secrets / "telemetry").iterdir())
+
     def test_given_up_when_rendered_then_the_telemetry_tree_is_published_under_secrets_world_readable(self):
         old_umask = os.umask(0o077)
         self.addCleanup(os.umask, old_umask)
         result = self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        live = self.secrets / "telemetry"
+        digest = self.telemetry_hash()
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        live = self.secrets / "telemetry" / digest
         self.assertEqual(self.telemetry_dir(), live)
         self.assertIn("alice", (live / "textfile" / "users.prom").read_text())
         self.assertTrue((live / "grafana" / "provisioning" / "datasources" / "datasources.yml").is_file())
         # Grafana, Prometheus and node-exporter read it as "other", whatever the umask of the user.
-        for path in [live, *live.rglob("*")]:
+        for path in [live.parent, live, *live.rglob("*")]:
             mode = path.stat().st_mode
             self.assertTrue(mode & 0o004 and (not path.is_dir() or mode & 0o001), f"{path}: {oct(mode)}")
-        # No temporary directory of the render or the swap is left next to it.
+        # Only the tree: no temporary directory of the render is left next to it.
+        self.assertEqual(self.trees(), [digest])
         self.assertEqual(self.secrets_leftovers(), ["telemetry"])
-        self.assertRegex(self.telemetry_hash(), r"^[0-9a-f]{64}$")
 
-    def test_given_two_runs_when_up_then_the_telemetry_path_and_hash_are_the_same_until_a_setting_changes(self):
+    def test_given_two_ups_with_unchanged_settings_when_run_then_the_same_tree_directory_is_kept_and_its_files_survive(self):
         self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
-        first = (self.telemetry_dir(), self.telemetry_hash())
+        first = self.telemetry_dir()
+        file = first / "textfile" / "users.prom"
+        before = (first.stat().st_ino, file.stat().st_ino, file.read_text())
+        # What a running container holds on to: the directory itself.
+        held = os.open(first, os.O_RDONLY)
+        self.addCleanup(os.close, held)
         self.log.unlink()
         self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
-        self.assertEqual((self.telemetry_dir(), self.telemetry_hash()), first)
+        self.assertEqual(self.telemetry_dir(), first)
+        self.assertEqual((first.stat().st_ino, file.stat().st_ino, file.read_text()), before)
+        self.assertEqual(os.fstat(held).st_ino, first.stat().st_ino)
+        self.assertEqual(self.trees(), [first.name])
+        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+
+    def test_given_a_changed_setting_when_up_then_a_new_tree_directory_is_used_and_the_old_one_removed_after_compose_succeeds(self):
+        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
+        first = self.telemetry_dir()
         self.log.unlink()
         self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\nTELEMETRY_LOCAL_NAME=devops\n").returncode, 0)
-        # The path stays: the label on the services is what recreates them.
-        self.assertEqual(self.telemetry_dir(), first[0])
-        self.assertNotEqual(self.telemetry_hash(), first[1])
-        self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+        second = self.telemetry_dir()
+        self.assertNotEqual(second, first)
+        self.assertEqual(second.name, self.telemetry_hash())
+        self.assertFalse(first.exists())
+        self.assertEqual(self.trees(), [second.name])
+
+    def test_given_compose_up_fails_when_up_then_the_previous_tree_directory_is_kept(self):
+        self.use_store({"ENVIRONMENTS": "production", "COMPOSE_PROFILES": "apps"}, {})
+        self.assertEqual(self.run_platform("up").returncode, 0)
+        first = self.telemetry_dir()
+        kept = self.telemetry_listing(self.secrets / "last-good" / "telemetry")
+        import sys
+        sys.path.insert(0, str(SCRIPT.parent))
+        import vars as v
+        with v.Store.open(self.secrets) as store:
+            store.set("platform", "TELEMETRY_LOCAL_NAME", "devops", None, "set")
+        self.env["FAKE_DOCKER_FAIL_UP"] = "1"
+        result = self.run_platform("up")
+        self.assertNotEqual(result.returncode, 0)
+        # The containers that still run on it keep their files, and last-good is still the old tree.
+        self.assertTrue((first / "textfile" / "users.prom").is_file())
+        self.assertEqual(self.telemetry_listing(self.secrets / "last-good" / "telemetry"), kept)
+        self.assertNotIn(".render", "".join(self.trees()))
+        # The next successful up removes what is no longer used.
+        del self.env["FAKE_DOCKER_FAIL_UP"]
+        self.assertEqual(self.run_platform("up").returncode, 0)
+        self.assertEqual(self.trees(), [self.telemetry_dir().name])
+        self.assertFalse(first.exists())
 
     def test_given_config_when_run_then_the_live_telemetry_tree_is_not_touched(self):
         self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
@@ -442,7 +485,7 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, f"{arguments}: {result.stderr}")
             self.assertEqual(self.telemetry_listing(live), before, arguments)
             # Compose still gets a tree (it interpolates the whole file), rendered from the current settings.
-            self.assertNotEqual(self.telemetry_dir(), live, arguments)
+            self.assertNotIn(live, self.telemetry_dir().parents, arguments)
         self.assertEqual(self.secrets_leftovers(), ["telemetry"])
 
     def test_given_a_settings_error_when_up_then_it_stops_before_compose_and_keeps_the_live_tree(self):
@@ -463,7 +506,7 @@ class PlatformTests(unittest.TestCase):
         result = self.run_platform("up")
         self.assertEqual(result.returncode, 0, result.stderr)
         kept = self.secrets / "last-good" / "telemetry"
-        self.assertEqual(self.telemetry_listing(kept), self.telemetry_listing(self.secrets / "telemetry"))
+        self.assertEqual(self.telemetry_listing(kept), self.telemetry_listing(self.telemetry_dir()))
         self.assertIn("alice", (kept / "textfile" / "users.prom").read_text())
         self.assertEqual(sorted(p.name for p in (self.secrets / "last-good").iterdir()),
                          ["acme.env", "platform.env", "telemetry", "traefik.yml"])
