@@ -126,6 +126,18 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(overview["refresh"], "1m")
         self.assertEqual(alerts[0]["gridPos"]["y"], 0, "the first thing in the tab")
 
+    def test_given_a_loki_table_when_organized_then_it_renames_the_value_field_loki_gives_it(self):
+        # Grafana 12.1 names a Loki instant query's value field "Value #<refId>" (seen live), not "Value" as a
+        # single Prometheus table query has it: an organize keyed on "Value" leaves the column as it came.
+        tables = [p for _, d in every_dashboard() for p in every_panel(d)
+                  if p["type"] == "table" and p.get("datasource", {}).get("type") == "loki"]
+        self.assertTrue(tables)
+        for panel in tables:
+            organize = next(t["options"] for t in panel["transformations"] if t["id"] == "organize")
+            for ref in (t["refId"] for t in panel["targets"]):
+                self.assertIn(f"Value #{ref}", organize["renameByName"], panel["title"])
+            self.assertNotIn("Value", organize["renameByName"], panel["title"])
+
     def test_given_each_query_when_read_then_it_uses_only_metrics_of_the_contract(self):
         count = 0
         for name, dashboard in every_dashboard():

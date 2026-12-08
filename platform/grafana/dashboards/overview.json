@@ -662,12 +662,12 @@
             "indexByName": {
               "stack": 0,
               "environment": 1,
-              "Value": 2
+              "Value #A": 2
             },
             "renameByName": {
               "stack": "Stack",
               "environment": "Environment",
-              "Value": "Error lines"
+              "Value #A": "Error lines"
             }
           }
         }
