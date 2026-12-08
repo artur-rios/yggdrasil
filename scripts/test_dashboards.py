@@ -6,9 +6,15 @@ that keeps it, and queries over the metrics the collectors and the status API ex
 """
 
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
+
+import yaml
 
 import telemetry_config
 
@@ -169,10 +175,11 @@ class DashboardTests(unittest.TestCase):
                  if "yggdrasil_container_info" in t["expr"]]
         self.assertEqual(len(exprs), 4, "cpu and memory, as a graph and as a table")
         for expr in exprs:
-            self.assertIn("group_left(container, stack, service) yggdrasil_container_info", expr)
+            self.assertIn("group_left(container, stack, service) max by (container_id, container, stack, service) "
+                          "(yggdrasil_container_info)", expr)
             self.assertIn("unless on(container_id) yggdrasil_container_info", expr)
             self.assertIn('"(.{12}).*"', expr)
-            self.assertIn("group_left(user) yggdrasil_user_info", expr)
+            self.assertIn("group_left(user) max by (uid, user) (yggdrasil_user_info)", expr)
 
     def test_given_the_logs_dashboard_when_read_then_it_has_its_variables_and_panels(self):
         logs = load("logs")
@@ -207,3 +214,84 @@ class DashboardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PROMETHEUS_IMAGE = "prom/prometheus:v3.5.0"  # the one platform/compose.yml pins
+A, B, C = "a" * 64, "b" * 64, "c" * 64
+
+
+def panel_expr(dashboard, title, index=0):
+    panel = next(p for p in every_panel(load(dashboard)) if p["title"] == title)
+    expr = panel["targets"][index]["expr"]
+    for old, new in (("$__rate_interval", "5m"), ("$application", ".+"), ("$environment", "production"),
+                     ("__ENVIRONMENTS__", "production")):
+        expr = expr.replace(old, new)
+    return expr
+
+
+@unittest.skipUnless(os.environ.get("YGG_DOCKER_TESTS") == "1" and shutil.which("docker"),
+                     "set YGG_DOCKER_TESTS=1 to run promtool in Prometheus' image (needs Docker)")
+class QueryBehaviourTests(unittest.TestCase):
+    """The dashboards' own queries, evaluated by promtool on synthetic series."""
+
+    def evaluate(self, series, expr, expected, at="20m"):
+        with tempfile.TemporaryDirectory() as directory:
+            os.chmod(directory, 0o755)
+            path = pathlib.Path(directory, "test.yml")
+            path.write_text(yaml.safe_dump({"evaluation_interval": "1m", "tests": [{
+                "interval": "1m",
+                "input_series": [{"series": name, "values": values} for name, values in series],
+                "promql_expr_test": [{"expr": expr, "eval_time": at, "exp_samples": expected}],
+            }]}, width=100000), encoding="utf-8")
+            path.chmod(0o644)
+            result = subprocess.run(
+                ["docker", "run", "--rm", "--entrypoint", "promtool", "-v", f"{directory}:/t:ro", PROMETHEUS_IMAGE,
+                 "test", "rules", "/t/test.yml"], capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def consumers(self, metric, value):
+        info = [(f'yggdrasil_user_info{{uid="1001",user="alice",job="textfile"}}', "1+0x30"),
+                ('yggdrasil_container_info{container_id="%s",container="web",stack="shop",service="api",'
+                 'environment="production"}' % A, "1+0x30")]
+        usage = [(f'{metric}{{uid="1001"}}', value), (f'{metric}{{uid="1002"}}', value)]
+        for uid, ident in (("1001", A), ("1001", B), ("1002", C)):
+            usage.append((f'{metric}{{uid="{uid}",container_id="{ident}"}}', value))
+        return info + usage
+
+    def test_given_containers_of_a_user_when_the_memory_graph_runs_then_each_container_is_one_series_named_or_short(self):
+        expr = panel_expr("servers", "Memory by container (top 10)")
+        self.evaluate(self.consumers("container_memory_working_set_bytes", "5+0x30"), expr, [
+            {"labels": '{uid="1001",container_id="%s",user="alice",container="web",stack="shop",service="api"}' % A,
+             "value": 5},
+            {"labels": '{uid="1001",container_id="%s",user="alice",short="%s",container="alice/%s"}'
+                       % (B, "b" * 12, "b" * 12), "value": 5},
+            {"labels": '{uid="1002",container_id="%s",user="uid 1002",short="%s",container="uid 1002/%s"}'
+                       % (C, "c" * 12, "c" * 12), "value": 5},
+        ])
+
+    def test_given_containers_of_a_user_when_the_cpu_table_runs_then_each_container_is_one_series(self):
+        expr = panel_expr("servers", "Top containers")
+        self.evaluate(self.consumers("container_cpu_usage_seconds_total", "0+60x30"), expr, [
+            {"labels": '{uid="1001",container_id="%s",user="alice",container="web",stack="shop",service="api"}' % A,
+             "value": 1},
+            {"labels": '{uid="1001",container_id="%s",user="alice",short="%s",container="alice/%s"}'
+                       % (B, "b" * 12, "b" * 12), "value": 1},
+            {"labels": '{uid="1002",container_id="%s",user="uid 1002",short="%s",container="uid 1002/%s"}'
+                       % (C, "c" * 12, "c" * 12), "value": 1},
+        ])
+
+    def test_given_two_users_one_unknown_when_the_memory_by_user_graph_runs_then_both_appear_once(self):
+        expr = panel_expr("servers", "Memory by user (top 10)")
+        self.evaluate(self.consumers("container_memory_working_set_bytes", "5+0x30"), expr, [
+            {"labels": '{uid="1001",user="alice"}', "value": 5},
+            {"labels": '{uid="1002",user="uid 1002"}', "value": 5},
+        ])
+
+    def test_given_traffic_when_the_ratio_runs_then_it_follows_the_rule_with_its_minimum_and_zero_for_no_5xx(self):
+        def router(app, code):
+            return (f'traefik_router_requests_total{{router="{app}-production@docker",code="{code}",method="GET"}}')
+        series = [(router("a", "200"), "0+9x30"), (router("a", "500"), "0+1x30"),
+                  (router("b", "500"), "0+0.5x30"), (router("c", "200"), "0+10x30")]
+        expr = panel_expr("errors", "5xx ratio")
+        self.evaluate(series, expr, [{"labels": '{app="a",environment="production"}', "value": 10},
+                                     {"labels": '{app="c",environment="production"}', "value": 0}])

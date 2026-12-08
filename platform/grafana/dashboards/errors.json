@@ -268,7 +268,7 @@
     {
       "type": "timeseries",
       "title": "5xx ratio",
-      "description": "Share of requests answered 5xx. The alert fires above 5% over 10 minutes, from 20 requests.",
+      "description": "Share of requests answered 5xx over the last 10m, as the alert counts them: shown from 20 requests, 0 for an application with traffic and no 5xx. The alert fires above 5%.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-${server}"
@@ -280,7 +280,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "100 * sum by (app, environment) (label_replace(label_replace(rate(traefik_router_requests_total{code=~\"5..\",router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[$__rate_interval]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\")) / sum by (app, environment) (label_replace(label_replace(rate(traefik_router_requests_total{router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[$__rate_interval]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"))",
+          "expr": "(100 * (sum by (app, environment) (label_replace(label_replace(increase(traefik_router_requests_total{code=~\"5..\",router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[10m]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\")) or (0 * sum by (app, environment) (label_replace(label_replace(increase(traefik_router_requests_total{router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[10m]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\")))) / sum by (app, environment) (label_replace(label_replace(increase(traefik_router_requests_total{router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[10m]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"))) and on (app, environment) (sum by (app, environment) (label_replace(label_replace(increase(traefik_router_requests_total{router=~\"($application)-($environment)(-[a-z0-9-]+)?@docker\"}[10m]), \"app\", \"$1\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\"), \"environment\", \"$2\", \"router\", \"(.+)-(__ENVIRONMENTS__)(-[a-z0-9-]+)?@docker\")) >= 20)",
           "legendFormat": "{{app}} {{environment}}",
           "refId": "A",
           "range": true,
