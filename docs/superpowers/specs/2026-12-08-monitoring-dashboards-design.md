@@ -172,10 +172,15 @@ This is a code change in `status/` (C#), with tests in its existing test project
   `TRAEFIK_DASHBOARD_USERS`) and `secure-headers@file`. The route exists only when `TELEMETRY_USERS` is set.
 - **The DevOps Server's Grafana** gets the remote data sources when `TELEMETRY_REMOTE_URL`, `TELEMETRY_REMOTE_USER`
   and `TELEMETRY_REMOTE_PASSWORD` are set (the password a secret in the store): `Prometheus (<name>)` and
-  `Loki (<name>)` beside the local ones, `<name>` from a setting `TELEMETRY_REMOTE_NAME` (e.g. `apps`) with the local
+  `Loki (<name>)` (changed in implementation: see the note below) beside the local ones, `<name>` from a setting `TELEMETRY_REMOTE_NAME` (e.g. `apps`) with the local
   ones named by `TELEMETRY_LOCAL_NAME` (e.g. `devops`) (designer's call for the setting names; the builder may
   reshape them). With the remote settings empty (a single machine), only the local data sources exist and every
   dashboard still works.
+- **Changed in implementation:** the data sources are named by key, `Prometheus (local)`, `Loki (local)`,
+  `Prometheus (remote)` and `Loki (remote)`, not by server name, because Grafana 12.1 deletes a provisioned data
+  source by name only: a renamed server would leave the old data source behind. The server names
+  (`TELEMETRY_LOCAL_NAME`, `TELEMETRY_REMOTE_NAME`) appear in the dashboards' server selector, the rule titles and
+  the `server` label.
 - Restricting the route to the DevOps Server's address as well (Traefik's IP allow list on the client address
   Cloudflare forwards) is the builder's call: worth it if it is simple and testable.
 

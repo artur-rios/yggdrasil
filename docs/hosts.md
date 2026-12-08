@@ -91,7 +91,8 @@ Other things to know:
 - **Each server monitors itself.** Each runs its own Prometheus, Loki, Alloy and Grafana for its own
   engine. On the DevOps Server, which has no `apps` profile and so no status API to discover
   targets from, Prometheus reads a written-out list
-  ([prometheus-static.yml](../platform/prometheus/prometheus-static.yml)).
+  ([prometheus-static.yml](../platform/prometheus/prometheus-static.yml)). The DevOps Server's Grafana can also read
+  the Application Server's metrics and logs, for the dashboards and alerts of both: [monitoring.md](monitoring.md).
 - **The firewall works now.** Rootful Docker writes its own firewall rules and bypasses `ufw`.
   Rootless Docker publishes a port as an ordinary listening process, so the `ufw` rules apply to
   it. If a port is not allowed in `ufw`, nobody reaches it.
