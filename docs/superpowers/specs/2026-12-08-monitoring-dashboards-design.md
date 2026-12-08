@@ -1,6 +1,6 @@
 # Monitoring dashboards and alerts: design
 
-Date: 2026-12-08. Status: for the owner's approval.
+Date: 2026-12-08. Status: approved by the owner, 2026-12-08.
 
 Throughout, "(builder's call)" marks what is left to whoever implements this, and "(designer's call)" marks a
 decision made while writing this document that the owner has not specifically weighed in on. Everything else was

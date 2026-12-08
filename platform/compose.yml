@@ -232,9 +232,9 @@ services:
     depends_on:
       - prometheus-docker-proxy
     labels:
-      # The tree's hash (scripts/platform.sh): `up` swaps the directory by rename, and a bind mount holds
-      # on to the directory it was given, so only a recreate, which this label's change causes, makes the
-      # container see the new tree. Grafana and node-exporter carry it too.
+      # The tree's hash (scripts/platform.sh). The tree's directory is named by its content, so a change moves
+      # the mount's source path, which alone recreates the container; this label states why, and keeps
+      # the recreate certain. Grafana and node-exporter carry it too.
       yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
       # The read API for the other server's Grafana, at telemetry.DOMAIN, on only where TELEMETRY_USERS is
       # set (scripts/platform.sh exports YGG_TELEMETRY_ROUTE). Loki is routed at the same host name;

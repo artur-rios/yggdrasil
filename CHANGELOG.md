@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **The provisioned Grafana data sources were renamed, and `--last-good` needs one `up` first.** They are now
+  `Prometheus (local)` and `Loki (local)` (uids `prometheus-local` and `loki-local`), and the old `Prometheus` and
+  `Loki` are removed by the first `platform.sh up`. Dashboards imported earlier (setup.md's 19924, 17346 and 9964)
+  must be imported again, choosing `Prometheus (local)`. `platform.sh ... --last-good` stops until one
+  `platform.sh up` from the store has saved a telemetry tree, so run one after upgrading.
+  See [docs/monitoring.md](docs/monitoring.md#upgrading).
+
 ### Added
 
 - **Grafana dashboards and alerts for both servers, with Telegram notifications.** Four dashboards (Overview,

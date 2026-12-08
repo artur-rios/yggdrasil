@@ -350,7 +350,7 @@ The latest snapshot as [Prometheus text exposition](https://prometheus.io/docs/i
 | `yggdrasil_status_last_refresh_timestamp_seconds` | | `generatedAt` as Unix seconds; absent before the first refresh |
 | `yggdrasil_application_status` | `system`, `app`, `kind`, `environment`, `on_demand`, `status` | `1` for the application's current status, `0` for each of the others |
 
-All three are gauges. For each application in each environment there is one `yggdrasil_application_status` series per status: `up`, `degraded`, `down`, `not_deployed`, `unknown` and `stopped`. `kind` is `api`, `web` or `worker`; `on_demand` is `"true"` or `"false"`, the environment's `onDemand`. A platform component (`kind="platform"`) serves the whole host, so it is given once, without the `environment` and `on_demand` labels, with its status in the first environment that is not on demand (else the first). Series follow the snapshot's order: systems, then environments, then applications.
+All three are gauges. For each application in each environment there is one `yggdrasil_application_status` series per status: `up`, `degraded`, `down`, `not_deployed`, `unknown` and `stopped`. `kind` is `api`, `web` or `worker`; `on_demand` is `"true"` or `"false"`, the environment's `onDemand`. A platform component (`kind="platform"`) serves the whole host, so it is given once, without the `environment` and `on_demand` labels, with its status in the first environment that is not on demand (else the first). Series follow the snapshot's order: systems, then environments, then applications, and after each system's applications its platform components.
 
 ```
 yggdrasil_application_status{system="heimdall",app="heimdall-api",kind="api",environment="production",on_demand="false",status="down"} 1

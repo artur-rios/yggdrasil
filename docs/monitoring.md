@@ -31,7 +31,7 @@ home page.
 |---|---|
 | **Overview** | The page to leave open. The alert list (firing and pending, both servers), then one row per selected server: CPU, memory used, fullest filesystem and load per CPU as tiles with thresholds, the production applications and their status, the 5xx rate and the error log lines of the last hour |
 | **Servers** | One row per selected server: CPU by mode, memory, disk space per filesystem, disk I/O, network, load and pressure; CPU and memory by user and by container (top 10, as graphs and as tables) |
-| **Application errors** | One server, an environment and an application: request rate, 5xx rate and ratio, status, error log lines per stack, the applications' own API metrics (request rate by status class, p95 latency, the routes with most 5xx) and the error lines |
+| **Application errors** | One server at a time, with filters for environment and application: request rate, 5xx rate and ratio, status, error log lines per stack, the applications' own API metrics (request rate by status class, p95 latency, the routes with most 5xx) and the error lines |
 | **Logs** | One server, with filters for environment, application, level and a free-text search: the matching lines and their volume by level |
 
 The **server** selector lists the servers by name (`TELEMETRY_LOCAL_NAME`, `TELEMETRY_REMOTE_NAME`). Overview and
@@ -74,7 +74,7 @@ each rule's title carries the server's name (`CPU (devops)`). The thresholds are
 | **Application errors** | more than 5% of a production application's requests were answered 5xx over 10 minutes, with at least 20 requests | `ERRORS_PERCENT`, `ERRORS_WINDOW`, `ERRORS_MIN_REQUESTS` |
 | **Application error logs** | a production application logged more than 50 error lines in 10 minutes | `ERROR_LINES`, `ERROR_LINES_WINDOW` |
 | **Status API stale** | the status API's last completed refresh is older than 120 seconds | `STATUS_STALE_SECONDS` |
-| **Status API down** | Prometheus has not reached the status API for 5 minutes | `STATUS_DOWN_FOR` |
+| **Status API down** | for 5 minutes, any of: Prometheus cannot reach the status API; the API answers but is not ready (`yggdrasil_status_ready 0`, before its first refresh); or the catalog job has no targets at all (Prometheus started while the API was unreachable, so its service discovery gave nothing). Without it, no application alert could fire. A host without a status API (the DevOps Server, whose catalog job is the static file) never matches | `STATUS_DOWN_FOR` |
 | **Telemetry unreachable** | the other server's Prometheus or Loki has not answered for 5 minutes (viewer only) | `TELEMETRY_FOR` |
 | **Watchdog** | the viewer's Grafana has not answered for 5 minutes (watched only) | `WATCHDOG_FOR` |
 
@@ -127,7 +127,8 @@ is [env/platform.env.example](../env/platform.env.example).
 | `TELEGRAM_BOT_TOKEN` | any | The bot's token, **secret**. Set both Telegram settings or neither |
 | `TELEGRAM_CHAT_ID` | any | The chat the bot writes to: a number (`-100...` for a group) or `@channel` |
 
-Empty Telegram settings provision no contact point: alerts then show only in Grafana.
+Empty Telegram settings provision no contact point: alerts then show only in Grafana. Without Telegram, the
+notification policy is Grafana's default, and changes made to it in the UI do not survive a restart.
 
 ### The telemetry route
 
@@ -147,7 +148,15 @@ htpasswd -nB grafana
 
 It asks for the password twice (use letters and digits only: the DevOps Server's `TELEMETRY_REMOTE_PASSWORD` is read
 by bash) and prints `grafana:<hash>`. That line is `TELEMETRY_USERS`; the user and the password are the viewer's
-`TELEMETRY_REMOTE_USER` and `TELEMETRY_REMOTE_PASSWORD`.
+`TELEMETRY_REMOTE_USER` and `TELEMETRY_REMOTE_PASSWORD`. To store it, let the shell put the line in the assignment:
+
+```bash
+ygg vars set platform "TELEMETRY_USERS=$(htpasswd -nB grafana)"
+```
+
+The store keeps a `$` as written ([variables.md](variables.md#values-the-store-refuses)), and the double quotes only
+keep the shell from splitting the line. In `platform.env`, by contrast, the line is single-quoted
+(`TELEMETRY_USERS='grafana:$2y$05$...'`), as `TRAEFIK_DASHBOARD_USERS` is.
 
 ## Telegram
 
@@ -161,7 +170,9 @@ by bash) and prints `grafana:<hash>`. That line is `TELEMETRY_USERS`; the user a
    unset TOKEN
    ```
 
-   Paste the token at the silent prompt. A group's id is negative.
+   Paste the token at the silent prompt. This uses `jq`; without it, drop the `| jq ...` and read `"chat":{"id":...}`
+   in the raw output. A group's id is negative. For a channel, the bot must be an administrator, the id is under
+   `.channel_post.chat.id` instead (or use `@channel`).
 4. On **both servers**, store the two settings; `-` reads the token from a hidden prompt:
 
    ```bash
@@ -192,6 +203,15 @@ Server is the viewer (`devops`) and the Application Server is watched (`apps`).
 `platform.sh up` renders the provisioning into `<secrets>/telemetry/<hash>`, a tree named by its content, and
 recreates Grafana, Prometheus and node-exporter when it changes; older trees are removed after a successful `up`.
 `up --last-good` reads `<secrets>/last-good/telemetry` ([variables.md](variables.md)).
+
+## Upgrading
+
+- **Data sources were renamed.** The provisioned data sources are now `Prometheus (local)` and `Loki (local)` (uids
+  `prometheus-local` and `loki-local`; `... (remote)` on a viewer). The old `Prometheus` and `Loki` (uids `prometheus`
+  and `loki`) are deleted by the first `platform.sh up`, so a dashboard imported earlier from grafana.com (setup.md's
+  19924, 17346 and 9964) shows "data source not found": import it again and choose `Prometheus (local)`.
+- **`platform.sh <command> --last-good` needs a saved tree.** Run one `platform.sh up` from the store after upgrading,
+  so a telemetry tree is saved with the last good settings; until then `--last-good` stops with an error.
 
 ## Tuning and troubleshooting
 
