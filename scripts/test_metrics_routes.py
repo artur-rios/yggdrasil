@@ -11,9 +11,10 @@ Traefik does not match a rule against the path as sent. It decodes the unreserve
 p), uppercases the other escapes, resolves dot segments and duplicate slashes (sanitizePath, on by
 default), then decodes every escape but the reserved characters' (%2F and %3B stay encoded, %5C becomes
 a backslash): routing_path() does the same, so these tests can be written with the requests an attacker
-would send. Behind Traefik, Jetty strips path parameters (;x), decodes the rest and may resolve the
-segments again, and Jenkins matches its URL names exactly: the rule leaves out every form that could
-end up as /prometheus there, case included. The live check behind these rules is in the pull request.
+would send. Behind Traefik, Jenkins answers 400 to a raw ;, Jetty decodes the rest and may resolve the
+segments again, and Stapler matches URL names exactly: the rule leaves out every form that could end up
+as /prometheus there, case included, and holds even with sanitizePath off. The rule is evaluated with
+RE2's meaning (Traefik's regexp is Go's), not Python's. The live check is in the pull request.
 """
 
 import pathlib
@@ -36,13 +37,20 @@ UNRESERVED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 RESERVED = set(":/?#[]@!$&'()*+,;=%")
 
 
-def routing_path(raw):
-    """The path a Traefik v3.6 rule is matched against, for a request sent with this raw path."""
+def routing_path(raw, sanitize=True):
+    """The path a Traefik v3.6 rule is matched against, for a request sent with this raw path; with
+    sanitize=False, as an entry point with sanitizePath: false would match it."""
+    def decoded(match):
+        character = chr(int(match[1], 16))
+        return f"%{match[1]}" if character in RESERVED else character
+
     def unreserved(match):
         character = chr(int(match[1], 16))
         return character if character in UNRESERVED else f"%{match[1].upper()}"
 
     normalized = re.sub(r"%([0-9A-Fa-f]{2})", unreserved, raw)
+    if not sanitize:
+        return re.sub(r"%([0-9A-F]{2})", decoded, normalized)
     # sanitizePath: url.JoinPath() cleans the escaped path, keeping one trailing slash.
     segments = []
     for segment in normalized.split("/"):
@@ -57,10 +65,6 @@ def routing_path(raw):
     if normalized.endswith("/") and not cleaned.endswith("/"):
         cleaned += "/"
 
-    def decoded(match):
-        character = chr(int(match[1], 16))
-        return f"%{match[1]}" if character in RESERVED else character
-
     return re.sub(r"%([0-9A-F]{2})", decoded, cleaned)
 
 
@@ -73,7 +77,8 @@ JENKINS_METRICS = [
     "/prometheus;x/", "/prometheus;x", "/prometheus;", "/prometheus%3Bx/", "/prometheus%3bx",
     "/.;x/prometheus/", "/;x/prometheus/", "/;/prometheus/", "/%2Fprometheus/", "/%2F/prometheus/",
     "/\\prometheus/", "/%5Cprometheus/", "/x/..;/prometheus/", "/x/..%3B/prometheus/", "/x/y/..;x/..;/prometheus/",
-    "/.%3B/prometheus/",
+    "/.%3B/prometheus/", "/x/..%2Fprometheus/", "/x/%2E%2E%2Fprometheus/", "/x/..%5Cprometheus/",
+    "/x/..\\prometheus/", "/x/..%2F..%2Fprometheus",
 ]
 # Jenkins' own pages, the webhooks, the agents' WebSocket, a job that happened to be named prometheus,
 # and names that only start with it: Stapler compares a URL name whole, so none of these is the plugin.
@@ -87,13 +92,26 @@ GRAFANA_METRICS = [
     "/metrics", "/metrics/", "/Metrics", "/METRICS", "//metrics", "/./metrics", "/x/../metrics",
     "/%6Detrics", "/%4Detrics", "/metric%73", "/metrics%2F", "/metrics%2f", "/metrics%5C", "/metrics\\",
     "/metrics/plugins/grafana-testdata-datasource", "/metrics;x", "/metrics%3Bx", "/;x/metrics",
-    "/%2Fmetrics", "/x/..;/metrics",
+    "/%2Fmetrics", "/x/..;/metrics", "/x/..%2Fmetrics", "/x/%2E%2E%2Fmetrics", "/x/..%5Cmetrics",
+    "/x/..\\metrics", "/x/..%2F..%2Fmetrics",
 ]
 GRAFANA_KEPT = [
     "/", "/login", "/logout", "/api/health", "/api/search", "/api/dashboards/uid/overview", "/api/frontend-metrics",
     "/public/build/app.js", "/public/img/grafana_icon.svg", "/d/overview/overview", "/explore", "/alerting/list",
     "/api/live/ws", "/metricsx", "/metrics-something", "/x/metrics", "/d/metrics/metrics",
 ]
+# What sanitizePath resolves: blocked by the rule even if it were turned off.
+UNSANITIZED = {"jenkins": ["/x/../prometheus/", "/a/b/../../prometheus", "/./prometheus/", "//prometheus/"],
+               "grafana": ["/x/../metrics", "/a/b/../../metrics", "/./metrics", "//metrics"]}
+# Go's regexp (RE2) has no backreference and no lookaround: Traefik refuses a rule using one, and with it
+# the whole router.
+NOT_RE2 = re.compile(r"\\[1-9]|\\[gk]<|[(][?](?:[=!]|<[=!]|P=)")
+
+
+def re2(pattern):
+    """The pattern as Python's re must read it to mean what Go's regexp does: Go's $ (without (?m))
+    matches only at the very end, Python's also before a final newline."""
+    return re.sub(r"(?<!\\)[$]", r"\\Z", pattern)
 
 
 @unittest.skipIf(yaml is None, "needs PyYAML")
@@ -106,14 +124,13 @@ class MetricsRoutesTests(unittest.TestCase):
         # Compose reads $$ as a literal $.
         return self.services[service]["labels"][f"traefik.http.routers.{router}.rule"].replace("$$", "$")
 
-    def routed(self, service, router, raw):
+    def routed(self, service, router, raw, sanitize=True):
         """Whether the router's path condition lets the request through: every PathRegexp written as
         !PathRegexp(...) must not match the routing path (Go's MatchString searches, as re.search)."""
         rule = self.rule(service, router)
         excluded = re.findall(r"!PathRegexp\(`([^`]+)`\)", rule)
         self.assertTrue(excluded, f"{router}: no !PathRegexp in {rule}")
-        path = routing_path(raw)
-        return not any(re.search(regex, path) for regex in excluded)
+        return not any(re.search(re2(regex), routing_path(raw, sanitize)) for regex in excluded)
 
     def routers(self):
         return (("jenkins", "jenkins", JENKINS_METRICS, JENKINS_KEPT),
@@ -139,6 +156,29 @@ class MetricsRoutesTests(unittest.TestCase):
         for service, router, _, kept in self.routers():
             for path in kept:
                 self.assertTrue(self.routed(service, router, path), f"{router} no longer routes {path!r}")
+
+    def test_given_sanitize_path_off_when_dot_segments_are_requested_then_they_are_still_not_routed(self):
+        for service, router, _, kept in self.routers():
+            for path in UNSANITIZED[service]:
+                self.assertFalse(self.routed(service, router, path, sanitize=False), f"{router} routes {path!r}")
+            for path in kept:
+                self.assertTrue(self.routed(service, router, path, sanitize=False), f"{router} drops {path!r}")
+
+    def test_given_the_rules_when_read_then_their_regexes_are_re2_and_read_as_go_reads_them(self):
+        for service, router, _, _ in self.routers():
+            for regex in re.findall(r"PathRegexp\(`([^`]+)`\)", self.rule(service, router)):
+                self.assertIsNone(NOT_RE2.search(regex), f"{router}: not RE2: {regex}")
+        # The $ that ends a path matches before a newline in Python only: Traefik would route this.
+        self.assertTrue(self.routed("jenkins", "jenkins", "/prometheus%0A"))
+        self.assertEqual(re2("a(?:b|$)"), "a(?:b|\\Z)")
+
+    def test_given_traefiks_static_configuration_when_rendered_then_no_entry_point_turns_sanitize_path_off(self):
+        # The rules lean on Traefik resolving dot segments before it matches, and forwarding the result.
+        from traefik_config import render
+        config = render({"DOMAIN": "example.com", "ACME_EMAIL": "ops@example.com", "ACME_DNS_PROVIDER": "cloudflare"},
+                        None)
+        for name, entry_point in config["entryPoints"].items():
+            self.assertIsNot(entry_point.get("http", {}).get("sanitizePath", True), False, name)
 
     def test_given_the_rules_when_read_then_they_keep_their_hosts(self):
         self.assertTrue(self.rule("jenkins", "jenkins").startswith("Host(`jenkins.${DOMAIN}`) && "))
