@@ -9,8 +9,8 @@ not provisioned to Grafana.
 
 Source commit: `02cbd9dacd372bf9a483b8a9bbc7bba01371948d` of https://github.com/microsoft/aspire-samples.
 
-- `aspnetcore.json`: https://github.com/microsoft/aspire-samples/blob/02cbd9dacd372bf9a483b8a9bbc7bba01371948d/samples/Metrics/grafana/dashboards/aspnetcore.json
-- `aspnetcore-endpoint.json`: https://github.com/microsoft/aspire-samples/blob/02cbd9dacd372bf9a483b8a9bbc7bba01371948d/samples/Metrics/grafana/dashboards/aspnetcore-endpoint.json
+- `aspnetcore.json` (schemaVersion 39): https://github.com/microsoft/aspire-samples/blob/02cbd9dacd372bf9a483b8a9bbc7bba01371948d/samples/Metrics/grafana/dashboards/aspnetcore.json
+- `aspnetcore-endpoint.json` (schemaVersion 39): https://github.com/microsoft/aspire-samples/blob/02cbd9dacd372bf9a483b8a9bbc7bba01371948d/samples/Metrics/grafana/dashboards/aspnetcore-endpoint.json
 
 Licence: https://github.com/microsoft/aspire-samples/blob/02cbd9dacd372bf9a483b8a9bbc7bba01371948d/LICENSE
 
@@ -24,8 +24,8 @@ Changes from upstream, in both files:
   and `app` (`label_values(http_server_active_requests{environment=~"$environment"},app)`), and every query's
   `job=~"$job", instance=~"$instance"` matchers became `environment=~"$environment", app=~"$app"`: yggdrasil scrapes
   every API under the one job `catalog` and labels each target with `environment` and `app`.
-- New `uid` (`yggdrasil-aspnetcore`, `yggdrasil-aspnetcore-endpoint`); `editable` is false; `schemaVersion` is 41
-  (was 39, unchanged structure); `refresh` is `1m` (was `10s`); `yggdrasil` added to `tags`; `description` names the
+- New `uid` (`yggdrasil-aspnetcore`, `yggdrasil-aspnetcore-endpoint`); `editable` is false; `schemaVersion` is kept
+  as upstream so Grafana migrates it on load; `refresh` is `1m` (was `10s`); `yggdrasil` added to `tags`; `description` names the
   source and licence; `links` replaced by the yggdrasil links bar (Overview, Servers, and in the endpoint dashboard
   the ASP.NET Core dashboard, keeping `server`, `environment` and `app`).
 - `aspnetcore.json`: the two links to the endpoint dashboard (Top 10 tables) open `yggdrasil-aspnetcore-endpoint` and
@@ -62,7 +62,7 @@ Licence text, as published at that commit:
 
 Source commit: `43b27758c5ffc5fd92f50652fa1bcb7a4d97cf2b` of https://github.com/traefik/traefik.
 
-- `traefik.json`: https://github.com/traefik/traefik/blob/43b27758c5ffc5fd92f50652fa1bcb7a4d97cf2b/contrib/grafana/traefik.json
+- `traefik.json` (schemaVersion 37): https://github.com/traefik/traefik/blob/43b27758c5ffc5fd92f50652fa1bcb7a4d97cf2b/contrib/grafana/traefik.json
 
 Licence: https://github.com/traefik/traefik/blob/43b27758c5ffc5fd92f50652fa1bcb7a4d97cf2b/LICENSE.md
 
@@ -72,8 +72,8 @@ Changes from upstream:
 - Every data source reference is `{"type": "prometheus", "uid": "prometheus-${server}"}` instead of
   `${DS_PROMETHEUS}`.
 - Added the `server` custom variable (single-select, filled by the renderer) as the first variable.
-- New `uid` (`yggdrasil-traefik`); `editable` is false (as upstream); `schemaVersion` is 41 (was 37; Grafana's
-  migrations 38 to 41 touch features this dashboard does not use); `refresh` is `1m` (was off); `yggdrasil` added to
+- New `uid` (`yggdrasil-traefik`); `editable` is false (as upstream); `schemaVersion` is kept as upstream so
+  Grafana migrates it on load; `refresh` is `1m` (was off); `yggdrasil` added to
   `tags`; `description` names the source and licence; `links` is the yggdrasil links bar (Overview, Servers).
 - Queries and panels are as upstream (they have no `job` or `instance` matcher).
 

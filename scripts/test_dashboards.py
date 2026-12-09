@@ -81,7 +81,14 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(dashboard["title"], name)
             self.assertIsNone(dashboard["id"], name)
             self.assertFalse(dashboard["editable"], name)
-            self.assertEqual(dashboard["schemaVersion"], 41, name)
+            if name in VENDORED:  # Grafana migrates these on load: they keep upstream's, recorded in the notices
+                notices = (DIRECTORY / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
+                recorded = re.search(rf"`{name}\.json` \(schemaVersion (\d+)\)", notices)
+                self.assertTrue(recorded, name)
+                self.assertEqual(dashboard["schemaVersion"], int(recorded.group(1)), name)
+                self.assertLess(dashboard["schemaVersion"], 41, name)
+            else:
+                self.assertEqual(dashboard["schemaVersion"], 41, name)
             variables = {v["name"]: v for v in dashboard["templating"]["list"]}
             self.assertEqual(variables["server"]["type"], "custom", name)
             self.assertEqual(dashboard["refresh"], "1m", name)

@@ -1249,7 +1249,7 @@
   ],
   "refresh": "1m",
   "revision": 1,
-  "schemaVersion": 41,
+  "schemaVersion": 39,
   "tags": [
     "dotnet",
     "prometheus",
