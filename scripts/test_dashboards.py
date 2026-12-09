@@ -21,18 +21,24 @@ import telemetry_config
 REPOSITORY = pathlib.Path(__file__).resolve().parent.parent
 DIRECTORY = REPOSITORY / "platform" / "grafana" / "dashboards"
 UIDS = {"overview": "yggdrasil-overview", "servers": "yggdrasil-servers", "errors": "yggdrasil-errors",
-        "logs": "yggdrasil-logs"}
+        "logs": "yggdrasil-logs", "aspnetcore": "yggdrasil-aspnetcore",
+        "aspnetcore-endpoint": "yggdrasil-aspnetcore-endpoint", "traefik": "yggdrasil-traefik"}
+VENDORED = ("aspnetcore", "aspnetcore-endpoint", "traefik")
 PROMETHEUS = {"type": "prometheus", "uid": "prometheus-${server}"}
 LOKI = {"type": "loki", "uid": "loki-${server}"}
 GRAFANA = {"type": "datasource", "uid": "grafana"}
 
-# What a query may name: the contract of the collectors, the status API and Traefik.
+# What a query may name: the contract of the collectors, the status API, Traefik and the .NET APIs.
 METRICS = re.compile(r"^(node_[A-Za-z0-9_]+|container_cpu_usage_seconds_total|container_memory_working_set_bytes"
-                     r"|yggdrasil_[a-z_]+|http_server_request_duration_seconds_(bucket|count)|traefik_router_requests_total|up|probe_success)\Z")
+                     r"|yggdrasil_[a-z_]+|http_server_request_duration_seconds_(bucket|count)|http_server_active_requests|kestrel_active_connections"
+                     r"|traefik_router_requests_total|traefik_config_reloads_total|traefik_open_connections"
+                     r"|traefik_entrypoint_requests_total|traefik_entrypoint_request_duration_seconds_(bucket|count)"
+                     r"|traefik_service_requests_total|traefik_service_request(s|_duration)_(seconds_)?(bucket|count|sum|bytes_total)"
+                     r"|traefik_service_responses_bytes_total|up|probe_success)\Z")
 WORDS = {
     "rate", "increase", "sum", "avg", "max", "min", "count", "topk", "by", "on", "ignoring", "without",
     "group_left", "group_right", "or", "and", "unless", "bool", "label_replace", "label_join", "time",
-    "clamp_min", "histogram_quantile", "count_over_time", "sum_over_time", "bytes_over_time", "round", "abs", "vector",
+    "clamp_min", "ceil", "histogram_quantile", "count_over_time", "sum_over_time", "bytes_over_time", "round", "abs", "vector",
 }
 
 
@@ -204,6 +210,52 @@ class DashboardTests(unittest.TestCase):
         for _, expr in queries(logs):
             self.assertIn('|~ "(?i)$search"', expr)
 
+    def test_given_the_vendored_dashboards_when_read_then_no_import_inputs_remain(self):
+        for name in VENDORED:
+            text = (DIRECTORY / f"{name}.json").read_text(encoding="utf-8")
+            for leftover in ("__inputs", "__requires", "__elements", "${DS_", "gnetId"):
+                self.assertNotIn(leftover, text, (name, leftover))
+
+    def test_given_the_vendored_dashboards_when_read_then_each_is_named_in_the_notices_with_its_licence(self):
+        notices = (DIRECTORY / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
+        for name in VENDORED:
+            self.assertIn(f"{name}.json", notices, name)
+            description = load(name)["description"]
+            self.assertIn("MIT", description, name)
+            self.assertRegex(description, r"https://github\.com/(microsoft/aspire-samples|traefik/traefik)/", name)
+            self.assertRegex(notices, rf"/[0-9a-f]{{40}}/\S*/{name}\.json", name)
+        self.assertIn("Copyright (c) .NET Foundation. All rights reserved.", notices)
+        self.assertIn("Copyright (c) 2016-2020 Containous SAS; 2020-2025 Traefik Labs", notices)
+        self.assertEqual(notices.count("Permission is hereby granted, free of charge"), 2)
+
+    def test_given_the_aspnetcore_dashboards_when_read_then_they_select_by_environment_and_app_not_job_and_instance(self):
+        for name in ("aspnetcore", "aspnetcore-endpoint"):
+            dashboard = load(name)
+            variables = [v["name"] for v in dashboard["templating"]["list"]]
+            self.assertEqual(variables[:3], ["server", "environment", "app"], name)
+            self.assertNotIn("job", variables)
+            self.assertNotIn("instance", variables)
+            for kind, expr in queries(dashboard):
+                self.assertIn('environment=~"$environment"', expr, (name, expr))
+                self.assertIn('app=~"$app"', expr, (name, expr))
+                self.assertNotRegex(expr, r"\b(job|instance)\b", (name, expr))
+            for variable in dashboard["templating"]["list"][1:]:
+                self.assertNotRegex(json.dumps(variable), r"\b(job|instance)\b", (name, variable["name"]))
+                self.assertEqual(variable["datasource"], PROMETHEUS)
+
+    def test_given_the_aspnetcore_overview_when_read_then_its_endpoint_link_keeps_server_environment_and_app(self):
+        urls = [prop["value"][0]["url"] for p in every_panel(load("aspnetcore")) for o in
+                p.get("fieldConfig", {}).get("overrides", []) for prop in o["properties"] if prop["id"] == "links"]
+        self.assertEqual(len(urls), 2)
+        for url in urls:
+            self.assertTrue(url.startswith("/d/yggdrasil-aspnetcore-endpoint/"), url)
+            for kept in ("${server:queryparam}", "${environment:queryparam}", "${app:queryparam}",
+                         "var-route=${__data.fields.http_route}", "var-method=${__data.fields.http_request_method}"):
+                self.assertIn(kept, url)
+        back = [link["url"] for link in load("aspnetcore-endpoint")["links"]]
+        self.assertTrue([u for u in back if u.startswith("/d/yggdrasil-aspnetcore/")
+                         and "${environment:queryparam}" in u and "${app:queryparam}" in u], back)
+
     def test_given_the_dashboards_when_rendered_then_the_environments_placeholder_is_replaced(self):
         catalog = telemetry_config.catalog_module.load(REPOSITORY / "catalog.yaml")
         production, served = telemetry_config.environments(catalog)
@@ -212,7 +264,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("__ENVIRONMENTS__", raw)
         self.assertIn("__PRODUCTION__", raw)
         rendered = telemetry_config.dashboards(DIRECTORY, servers, served, production)
-        self.assertEqual(sorted(rendered), [f"{n}.json" for n in sorted(UIDS)])
+        self.assertEqual(sorted(rendered), sorted(f"{n}.json" for n in UIDS))
         text = json.dumps(rendered)
         self.assertNotIn("__ENVIRONMENTS__", text)
         self.assertNotIn("__PRODUCTION__", text)
