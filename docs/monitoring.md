@@ -24,8 +24,9 @@ Design and decisions: [the design](superpowers/specs/2026-12-08-monitoring-dashb
 
 They are in the Grafana folder `yggdrasil`, provisioned and read-only: change a file under
 [platform/grafana/dashboards/](../platform/grafana/dashboards) and `platform.sh up`, not the UI. Each refreshes every
-minute and links to the others, carrying the server, environment and application along. The Overview is Grafana's
-home page.
+minute. The four original dashboards (Overview, Servers, Application errors, Logs) link to each other, carrying the
+server, environment and application along; the four added later link back to some of them (see the table), and none
+of the original four links to them. The Overview is Grafana's home page.
 
 | Dashboard | Shows |
 |---|---|
@@ -33,10 +34,10 @@ home page.
 | **Servers** | One row per selected server: CPU by mode, memory, disk space per filesystem, disk I/O, network, load and pressure; CPU and memory by user and by container (top 10, as graphs and as tables) |
 | **Application errors** | One server at a time, with filters for environment and application: request rate, 5xx rate and ratio, status, error log lines per stack, the applications' own API metrics (request rate by status class, p95 latency, the routes with most 5xx) and the error lines |
 | **Logs** | One server, with filters for environment, application, level and a free-text search: the matching lines and their volume by level |
-| **ASP.NET Core** | One server, with filters for environment and application: the .NET request metrics every API exports (request rate, duration, active requests, failures, exceptions, connections and rate limiting). Vendored, see below |
-| **ASP.NET Core endpoint** | The same metrics for one route of one application, reached from the ASP.NET Core dashboard. Vendored, see below |
-| **Traefik** | One server: the proxy's requests, status codes, latency, entry points, services and open connections. Vendored, see below |
-| **Jenkins** | One server, in rows: Now (up, executors, queue, failing jobs), Builds (failing jobs first, multibranch names decoded, and the success ratio per time window), Queue and timings, Nodes, JVM. Original to yggdrasil |
+| **ASP.NET Core** | One server, with filters for environment and application: the .NET request metrics every API exports: request duration (percentiles), error rate (4xx and 5xx), current connections and requests, total requests, total unhandled exceptions, the share of requests secured (HTTPS) and the HTTP protocol, and the top 10 requested and top 10 exception endpoints. Links to Overview and Servers. Vendored, see below |
+| **ASP.NET Core endpoint** | The same metrics for one route and method (duration, error rate, unhandled exceptions, status codes, secured share, protocol), across the selected environments and applications (both multi-select). Links to Overview, Servers and ASP.NET Core. Vendored, see below |
+| **Traefik** | One server: the proxy's requests, status codes, latency, entry points, services and open connections. Links to Overview and Servers. Vendored, see below |
+| **Jenkins** | One server, in rows: Now (up, uptime, version, nodes, plugins, executors, queue), Builds (failing and unstable job counts, every job's last result with failing jobs first and multibranch names decoded, builds and success ratio over time), Queue and timings, Nodes, JVM. Links to Overview, Application errors and Logs. Original to yggdrasil |
 
 The **server** selector lists the servers by name (`TELEMETRY_LOCAL_NAME`, `TELEMETRY_REMOTE_NAME`). Overview and
 Servers take several at once and repeat their rows, so both servers sit side by side; Application errors and Logs
@@ -52,7 +53,7 @@ their upstream panels and `schemaVersion` (Grafana migrates them on load). What 
 became environment and application (every API is scraped under the one job `catalog`), and a dead self-link was
 dropped. The commits, links, licences and the full list of changes are in
 [THIRD-PARTY-NOTICES.md](../platform/grafana/dashboards/THIRD-PARTY-NOTICES.md). The Jenkins dashboard is not
-vendored; its per-window success ratio counts the builds of the window chosen in the dashboard.
+vendored; each point of its success ratio is the share of builds that succeeded in that graph interval (`$__rate_interval`), not over the whole time range.
 
 ### Error levels
 
@@ -220,7 +221,8 @@ Server is the viewer (`devops`) and the Application Server is watched (`apps`).
 own part changes, so a Grafana-only change (a dashboard, a threshold, a server name, Telegram) recreates only
 Grafana. Older parts are removed after a successful `up`. `up --last-good` reads `<secrets>/last-good/telemetry`
 ([variables.md](variables.md)). Grafana keeps a dashboard that a later render no longer has (the provider has
-`disableDeletion`), for example after `up --last-good` from an older copy: delete it by hand.
+`disableDeletion`): a dashboard removed from the repository stays in Grafana, so delete it by hand. After
+`up --last-good` from an older copy, the next normal `up` provisions the current dashboards again.
 
 ## Upgrading
 

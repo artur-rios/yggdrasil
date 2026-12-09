@@ -14,14 +14,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   imported by hand. ASP.NET Core and its endpoint dashboard come from microsoft/aspire-samples and Traefik's from
   traefik/traefik, both MIT, with their changes listed in
   [THIRD-PARTY-NOTICES.md](platform/grafana/dashboards/THIRD-PARTY-NOTICES.md); the Jenkins dashboard is original.
-  What each shows: [docs/monitoring.md](docs/monitoring.md#dashboards).
+  What each shows: [docs/monitoring.md](docs/monitoring.md#dashboards). After upgrading, delete the dashboards
+  imported from grafana.com (19924, 17346, 9964) once the shipped ones appear: Grafana keeps them otherwise.
 
 ### Changed
 
 - **The telemetry tree is split into parts, and the first `up` recreates Grafana, Prometheus and node-exporter
   once.** The render is now `<secrets>/telemetry/{grafana,prometheus,textfile}-<hash>`, so a Grafana-only change
-  (a dashboard, a threshold, a server name, Telegram) recreates only Grafana. After upgrading, delete the dashboards
-  imported from grafana.com (19924, 17346, 9964) once the shipped ones appear: Grafana keeps them otherwise.
+  (a dashboard, a threshold, a server name, Telegram) recreates only Grafana.
   See [docs/monitoring.md](docs/monitoring.md#upgrading).
 
 ## [0.15.0] - 2026-12-08

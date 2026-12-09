@@ -2,6 +2,10 @@
 
 Date: 2026-12-09. Status: approved by the owner, 2026-12-09.
 
+Note, 2026-12-09 (final review): where this document says "seven dashboards" (the Docs bullet and the live check),
+the platform has eight: the four originals plus ASP.NET Core, its endpoint dashboard, Traefik and Jenkins. The docs
+and the live check say eight; no decision changed.
+
 "(designer's call)" marks a decision made while writing this document that the owner has not specifically weighed
 in on. Everything else was the owner's decision. The monitoring this builds on is
 [2026-12-08-monitoring-dashboards-design.md](2026-12-08-monitoring-dashboards-design.md) and
