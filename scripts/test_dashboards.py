@@ -22,24 +22,32 @@ REPOSITORY = pathlib.Path(__file__).resolve().parent.parent
 DIRECTORY = REPOSITORY / "platform" / "grafana" / "dashboards"
 UIDS = {"overview": "yggdrasil-overview", "servers": "yggdrasil-servers", "errors": "yggdrasil-errors",
         "logs": "yggdrasil-logs", "aspnetcore": "yggdrasil-aspnetcore",
-        "aspnetcore-endpoint": "yggdrasil-aspnetcore-endpoint", "traefik": "yggdrasil-traefik"}
+        "aspnetcore-endpoint": "yggdrasil-aspnetcore-endpoint", "traefik": "yggdrasil-traefik",
+        "jenkins": "yggdrasil-jenkins"}
 VENDORED = ("aspnetcore", "aspnetcore-endpoint", "traefik")
 PROMETHEUS = {"type": "prometheus", "uid": "prometheus-${server}"}
 LOKI = {"type": "loki", "uid": "loki-${server}"}
 GRAFANA = {"type": "datasource", "uid": "grafana"}
 
-# What a query may name: the contract of the collectors, the status API, Traefik and the .NET APIs.
+# What a query may name: the contract of the collectors, the status API, Traefik, the .NET APIs and Jenkins.
 METRICS = re.compile(r"^(node_[A-Za-z0-9_]+|container_cpu_usage_seconds_total|container_memory_working_set_bytes"
                      r"|yggdrasil_[a-z_]+|http_server_request_duration_seconds_(bucket|count)|http_server_active_requests|kestrel_active_connections"
                      r"|traefik_router_requests_total|traefik_config_reloads_total|traefik_open_connections"
                      r"|traefik_entrypoint_requests_total|traefik_entrypoint_request_duration_seconds_(bucket|count)"
                      r"|traefik_service_requests_total|traefik_service_request(s|_duration)_(seconds_)?(bucket|count|sum|bytes_total)"
-                     r"|traefik_service_responses_bytes_total|up|probe_success)\Z")
+                     r"|traefik_service_responses_bytes_total|up|probe_success"
+                     r"|default_jenkins_(up|uptime|version_info|nodes_online|executors_(busy|idle|online|queue_length)"
+                     r"|builds_(last_build_(result_ordinal|duration_milliseconds|start_time_milliseconds)"
+                     r"|success_build_count_total|total_build_count_total))"
+                     r"|jenkins_(plugins_(failed|withUpdate)|queue_(size|blocked|buildable|pending|stuck)_value"
+                     r"|job_(waiting|blocked|buildable|building)_duration|node_(online|offline)_value|node_builds_count)"
+                     r"|jvm_(memory_bytes_(used|max)|gc_collection_seconds_sum|threads_(current|peak|daemon)))\Z")
 WORDS = {
     "rate", "increase", "sum", "avg", "max", "min", "count", "topk", "by", "on", "ignoring", "without",
     "group_left", "group_right", "or", "and", "unless", "bool", "label_replace", "label_join", "time",
-    "clamp_min", "ceil", "histogram_quantile", "count_over_time", "sum_over_time", "bytes_over_time", "round", "abs", "vector",
+    "clamp_min", "ceil", "histogram_quantile", "count_over_time", "sum_over_time", "bytes_over_time", "round", "abs", "vector", "sort_desc",
 }
+JENKINS_ROWS = ["Now", "Builds", "Queue and timings", "Nodes", "JVM"]
 
 
 def load(name):
@@ -263,6 +271,36 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue([u for u in back if u.startswith("/d/yggdrasil-aspnetcore/")
                          and "${environment:queryparam}" in u and "${app:queryparam}" in u], back)
 
+    def test_given_the_jenkins_dashboard_when_read_then_it_has_the_spec_rows(self):
+        dashboard = load("jenkins")
+        self.assertEqual(dashboard["title"], "Jenkins")
+        rows = [p["title"] for p in dashboard["panels"] if p["type"] == "row"]
+        self.assertEqual(rows, JENKINS_ROWS)
+        variable = next(v for v in dashboard["templating"]["list"] if v["name"] == "server")
+        self.assertFalse(variable["multi"], "single-select: the dashboard reads one Jenkins")
+        titles = {p["title"] for p in every_panel(dashboard)}
+        for title in ("Jenkins up", "Uptime", "Version", "Executors busy", "Executors idle", "Executors online",
+                      "Queue length", "Nodes online", "Plugins failed", "Plugins with updates",
+                      "Jobs by last result, failing first", "Builds and successes", "Success ratio",
+                      "Queue over time", "Time waiting, blocked and buildable (95th percentile)",
+                      "Job execution time", "Nodes online and offline", "Builds per node", "Heap used against max",
+                      "Garbage collection time", "Threads"):
+            self.assertIn(title, titles)
+        links = {link["title"]: link["url"] for link in dashboard["links"]}
+        self.assertEqual(set(links), {"Overview", "Application errors", "Logs"})
+        self.assertIn("var-service=jenkins", links["Logs"])
+        self.assertNotIn("var-service", links["Application errors"], "the errors dashboard has no service variable")
+
+    def test_given_the_jenkins_dashboard_when_read_then_every_query_selects_app_jenkins(self):
+        count = 0
+        for kind, expr in queries(load("jenkins")):
+            self.assertEqual(kind, "prometheus", expr)
+            stripped = re.sub(r"\b(by|on|ignoring|without|group_left|group_right)\s*\([^)]*\)", r"\1", expr)
+            for match in re.finditer(r"(?<![\"\w])((?:default_jenkins|jenkins|jvm)_\w+)(\{[^}]*\})?", stripped):
+                count += 1
+                self.assertIn('app="jenkins"', match.group(2) or "", (match.group(1), expr))
+        self.assertGreater(count, 30)
+
     def test_given_the_dashboards_when_rendered_then_the_environments_placeholder_is_replaced(self):
         catalog = telemetry_config.catalog_module.load(REPOSITORY / "catalog.yaml")
         production, served = telemetry_config.environments(catalog)
@@ -386,6 +424,80 @@ class QueryBehaviourTests(PromtoolCase):
                   self.node("node_cpu_seconds_total", "0+30x30", cpu="0", mode="user"),
                   self.node("node_cpu_seconds_total", "0+30x30", cpu="1", mode="user")]
         self.evaluate(series, panel_expr("servers", "CPU by mode"), [{"labels": '{mode="user"}', "value": 50}])
+
+
+def jenkins_expr(title, index=0):
+    return panel_expr("jenkins", title, index).replace("$__interval", "5m")
+
+
+@unittest.skipUnless(os.environ.get("YGG_DOCKER_TESTS") == "1" and shutil.which("docker"),
+                     "set YGG_DOCKER_TESTS=1 to run promtool in Prometheus' image (needs Docker)")
+class JenkinsQueryTests(PromtoolCase):
+    """The Jenkins dashboard's queries on synthetic series (invented job names)."""
+
+    def build(self, metric, job, values, instance="jenkins:8080"):
+        return (f'{metric}{{app="jenkins",job="catalog",instance="{instance}",jenkins_job="{job}",repo="NA",'
+                f'buildable="true"}}', values if "x" in str(values) else f"{values}+0x30")
+
+    def test_given_failed_unstable_aborted_and_good_jobs_when_the_table_ranks_then_failures_come_first_one_row_per_job(self):
+        result = "default_jenkins_builds_last_build_result_ordinal"
+        start = "default_jenkins_builds_last_build_start_time_milliseconds"
+        series = []
+        # name: (ordinal, start); "shop/main" is also scraped by a second Jenkins instance: still one row.
+        jobs = {"shop/main": (2, 500), "shop/PR-1": (1, 900), "site/main": (0, 800), "site/PR-2": (4, 700),
+                "site/old": (2, 100)}
+        for job, (ordinal, began) in jobs.items():
+            series += [self.build(result, job, ordinal), self.build(start, job, began)]
+        series += [self.build(result, "shop/main", 2, "other:8080"), self.build(start, "shop/main", 500, "other:8080")]
+        expr = jenkins_expr("Jobs by last result, failing first", 3)
+        self.evaluate(series, expr, [
+            {"labels": '{jenkins_job="shop/main"}', "value": 30000000000500},
+            {"labels": '{jenkins_job="site/old"}', "value": 30000000000100},
+            {"labels": '{jenkins_job="shop/PR-1"}', "value": 20000000000900},
+            {"labels": '{jenkins_job="site/PR-2"}', "value": 10000000000700},
+            {"labels": '{jenkins_job="site/main"}', "value": 800},
+        ])
+        self.assertTrue(expr.startswith("sort_desc("), "ranked, so the order is the query's")
+
+    def test_given_the_table_when_read_then_it_joins_the_four_queries_by_job_and_sorts_by_rank_descending(self):
+        panel = next(p for p in every_panel(load("jenkins")) if p["title"] == "Jobs by last result, failing first")
+        self.assertEqual(panel["type"], "table")
+        self.assertEqual(len(panel["targets"]), 4)
+        for target in panel["targets"]:
+            self.assertTrue(target["instant"] and target["format"] == "table", target["refId"])
+            self.assertIn("by (jenkins_job)", target["expr"].replace("sort_desc(", "") if target["refId"] != "D"
+                          else target["expr"])
+        ids = [t["id"] for t in panel["transformations"]]
+        self.assertEqual(ids[:2], ["joinByField", "sortBy"])
+        self.assertEqual(panel["transformations"][0]["options"]["byField"], "jenkins_job")
+        self.assertEqual(panel["transformations"][1]["options"]["sort"], [{"field": "Value #D", "desc": True}])
+
+    def test_given_builds_when_the_success_ratio_runs_then_it_is_the_share_of_successful_builds(self):
+        total = "default_jenkins_builds_total_build_count_total"
+        good = "default_jenkins_builds_success_build_count_total"
+        series = [self.build(total, "shop/main", "0+4x30"), self.build(good, "shop/main", "0+3x30"),
+                  self.build(total, "site/main", "0+4x30"), self.build(good, "site/main", "0+1x30")]
+        expr = jenkins_expr("Success ratio")
+        self.evaluate(series, expr, [{"labels": "{}", "value": 0.5}])
+
+    def test_given_executors_by_label_when_busy_and_idle_run_then_they_sum_to_online(self):
+        def executors(metric, label, value):
+            return (f'default_jenkins_executors_{metric}{{app="jenkins",job="catalog",label="{label}"}}',
+                    f"{value}+0x30")
+        series = [executors("busy", "ci", 4), executors("idle", "ci", 6), executors("online", "ci", 10),
+                  executors("busy", "release", 0), executors("idle", "release", 1),
+                  executors("online", "release", 1)]
+        busy, idle, online = (jenkins_expr("Executors busy"), jenkins_expr("Executors idle"),
+                              jenkins_expr("Executors online"))
+        self.evaluate(series, busy, [{"labels": "{}", "value": 4}])
+        self.evaluate(series, idle, [{"labels": "{}", "value": 7}])
+        self.evaluate(series, f"({busy}) + ({idle}) == ({online})", [{"labels": "{}", "value": 11}])
+
+    def test_given_no_jenkins_series_when_the_stat_and_table_queries_run_then_they_return_nothing(self):
+        other = [('up{app="traefik",job="catalog"}', "1+0x30")]
+        for title, index in (("Jenkins up", 0), ("Executors busy", 0), ("Queue length", 0), ("Nodes online", 0),
+                             ("Jobs by last result, failing first", 3), ("Success ratio", 0)):
+            self.evaluate(other, jenkins_expr(title, index), [])
 
 
 def rule_expr(slug):
