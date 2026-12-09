@@ -688,7 +688,7 @@ class PipelineLibraryTests(unittest.TestCase):
         body = self.lib.code[start:end]
         self.assertIn("\"YGG_DEPLOYING=${deploying ? '1' : ''}\"", body)
         self.assertRegex(body, r'if \[ -n "\$YGG_DEPLOYING" \]; then set -- "\$@" --deploying; fi')
-        self.assertRegex(body, r'--branch "\$YGG_BRANCH" "\$@"')
+        self.assertRegex(body, r'--branch "\$YGG_BRANCH" --library "\$YGG_LIBRARY" "\$@"')
 
     def test_given_a_release_pull_request_when_planned_then_the_releasing_job_runs_the_repositorys_checks(self):
         # It deploys production before it merges: every check main requires (each entry's of the
@@ -1024,6 +1024,73 @@ class ToolchainCacheLibraryTests(unittest.TestCase):
         for match in re.finditer(r"YGG_TOOLCHAIN_CACHE|--toolchains", self.lib.code):
             self.assertIn(self.lib.function_at(match.start()), {"runCheck", "branchPolicy"},
                           f"line {self.lib.line(match.start())}")
+
+
+class TestedTreeLibraryTests(unittest.TestCase):
+    """A push to develop whose tree a commit already passed (the head of the pull request it merged): the plan reuses
+    those passes (pipeline_config.py plan --tested), and only there. Every other build runs as before."""
+
+    def setUp(self):
+        self.lib = library()
+
+    def test_given_a_build_when_read_then_only_a_push_to_develop_counts_a_tested_tree(self):
+        # Never a pull request, a tag, main, master or release/*: those always run their checks.
+        body = self.lib.code[slice(*self.lib.functions["reusesTestedTrees"])]
+        self.assertIn("return !env.CHANGE_ID && !env.TAG_NAME && env.BRANCH_NAME == 'develop'", body)
+        callers = {self.lib.function_at(m.start())
+                   for m in re.finditer(r"(?<!boolean )\breusesTestedTrees\(\)", self.lib.code)}
+        self.assertEqual(callers, {"planChecks"})
+        body = self.lib.code[slice(*self.lib.functions["planChecks"])]
+        self.assertIn("\"YGG_TESTED=${mode == 'push' && reusesTestedTrees() ? '1' : ''}\"", body)
+
+    def test_given_a_push_to_develop_when_planned_then_the_parents_of_the_same_tree_are_read_with_the_read_token(self):
+        lib = self.lib
+        start, end = lib.functions["planChecks"]
+        body = lib.code[start:end]
+        script = body[body.index('if [ -n "$YGG_TESTED" ]; then'):]
+        # The parents of the commit whose tree is the commit's own: a merge's second parent is the pull request's
+        # head. Their statuses are read like the commit's, each line after its commit; one that cannot be read
+        # gives nothing, so its checks run.
+        self.assertIn('tree=$(git -C app rev-parse "HEAD^{tree}")', script)
+        self.assertIn("git -C app rev-list --parents -n 1 HEAD", script)
+        self.assertIn('[ "$(git -C app rev-parse "$parent^{tree}")" = "$tree" ] || continue', script)
+        self.assertIn('bash yggdrasil/scripts/forge.sh get-statuses "$YGG_REPO" "$parent" >"$YGG_TMP/parent"', script)
+        # Groovy's \\t is the shell's \t: printf writes a tab between the commit and the status.
+        self.assertIn("printf '%s\\\\t%s\\\\n' \"$parent\" \"$line\"", script)
+        self.assertIn('>>"$YGG_TMP/tested"', script)
+        # In the same step as the commit's own statuses: under the read credential, never the write one.
+        reads = [(a, b) for a, b in lib.call_blocks("withForgeToken") if start <= a <= end]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(lib.code[lib.code.rindex("withForgeToken(", 0, reads[0][0]):reads[0][0]].strip(),
+                         "withForgeToken('read')")
+        offset = start + body.index('get-statuses "$YGG_REPO" "$parent"')
+        self.assertTrue(lib.inside(offset, reads), "the parents' statuses are read outside withForgeToken('read')")
+
+    def test_given_the_plan_when_read_then_it_gets_the_library_version_and_the_tested_file_only_on_develop(self):
+        body = self.lib.code[slice(*self.lib.functions["planChecks"])]
+        self.assertIn('"YGG_LIBRARY=${libraryVersion()}"', body)
+        self.assertIn('--library "$YGG_LIBRARY"', body)
+        self.assertRegex(body, r'if \[ -n "\$YGG_TESTED" \]; then set -- "\$@" --tested "\$YGG_TMP/tested"; fi')
+        # The options before the flags: plan reads its flags from the end.
+        self.assertLess(body.index('--tested "$YGG_TMP/tested"; fi'), body.index('if [ -n "$YGG_DEPLOYING" ]'))
+
+    def test_given_a_check_that_passed_when_reported_then_its_status_names_the_plan(self):
+        body = self.lib.code[slice(*self.lib.functions["runCheck"])]
+        self.assertIn('String description = passed ? "Passed in Jenkins (plan ${check.fingerprint})"', body)
+
+    def test_given_a_plan_when_checked_then_every_check_has_a_fingerprint(self):
+        body = self.lib.code[slice(*self.lib.functions["planProblem"])]
+        self.assertIn("!(check.fingerprint instanceof String) || !(check.fingerprint ==~ FINGERPRINT)", body)
+        self.assertEqual(field_pattern(self.lib, "FINGERPRINT"), "[0-9a-f]{12}")
+
+    def test_given_a_tested_tree_when_a_build_deploys_or_syncs_then_its_inputs_still_run(self):
+        # A reused check runs nothing, so it leaves no archive and no check-<name> stash: deploy.inputs and
+        # sync.inputs are set back to run after the plan, whatever it said.
+        body = self.lib.code[slice(*self.lib.functions["planChecks"])]
+        self.assertRegex(body, r"if \(deploying\) \{\s*List inputs = deployInputs\(state\.config\)\s*"
+                               r"for \(Map check : planned\) \{\s*if \(check\.name in inputs && check\.action != 'run'\) \{\s*"
+                               r"check\.action = 'run'")
+        self.assertLess(body.index("List planned = parseJson("), body.index("List inputs = deployInputs(state.config)"))
 
 
 class CiCapacityLibraryTests(unittest.TestCase):
