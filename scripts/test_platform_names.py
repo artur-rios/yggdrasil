@@ -32,7 +32,8 @@ class PlatformNamesTests(unittest.TestCase):
 
     def test_given_grafana_when_read_then_its_router_host_carries_the_suffix(self):
         rule = service("grafana")["labels"]["traefik.http.routers.grafana.rule"]
-        self.assertEqual(rule, "Host(`grafana${PLATFORM_HOST_SUFFIX:-}.${DOMAIN}`)")
+        # Followed by the exclusion of Grafana's own metrics (scripts/test_metrics_routes.py).
+        self.assertTrue(rule.startswith("Host(`grafana${PLATFORM_HOST_SUFFIX:-}.${DOMAIN}`) && "), rule)
 
     def test_given_grafana_when_read_then_its_root_url_carries_the_suffix(self):
         url = service("grafana")["environment"]["GF_SERVER_ROOT_URL"]

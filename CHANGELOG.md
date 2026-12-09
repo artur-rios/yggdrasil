@@ -7,6 +7,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-09
+
+### Added
+
+- **Grafana dashboards for ASP.NET Core, Traefik and Jenkins ship with the platform.** Four more dashboards (ASP.NET
+  Core, its endpoint drill-down, Traefik and Jenkins) are provisioned into the folder `yggdrasil`, so nothing is
+  imported by hand. ASP.NET Core and its endpoint dashboard come from microsoft/aspire-samples and Traefik's from
+  traefik/traefik, both MIT, with their changes listed in
+  [THIRD-PARTY-NOTICES.md](platform/grafana/dashboards/THIRD-PARTY-NOTICES.md); the Jenkins dashboard is original.
+  What each shows: [docs/monitoring.md](docs/monitoring.md#dashboards). After upgrading, delete the dashboards
+  imported from grafana.com (19924, 17346, 9964) once the shipped ones appear: Grafana keeps them otherwise.
+
+### Changed
+
+- **The telemetry tree is split into parts, and the first `up` recreates Grafana, Prometheus and node-exporter
+  once.** The render is now `<secrets>/telemetry/{grafana,prometheus,textfile}-<hash>`, so a Grafana-only change
+  (a dashboard, a threshold, a server name, Telegram) recreates only Grafana.
+  See [docs/monitoring.md](docs/monitoring.md#upgrading).
+
+### Security
+
+- **Jenkins' and Grafana's own metrics are no longer public.** `https://jenkins.<DOMAIN>/prometheus/` (the
+  Prometheus plugin: every job, branch, pull request, build result and timing, the agents' names and the plugin
+  updates) and `https://grafana.<DOMAIN>/metrics` (and `grafana-dev.`) answered anyone. Traefik now leaves those
+  paths out of the `jenkins` and `grafana` routers, in any case, encoding or path-parameter form, and answers `404`;
+  every other page of both is routed as before. Monitoring is unaffected: Prometheus scrapes both over the Docker
+  network, not through Traefik. `platform.sh up` on each server applies it.
+
 ## [0.15.0] - 2026-12-08
 
 ### Changed
@@ -1915,7 +1943,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/artur-rios/yggdrasil/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/artur-rios/yggdrasil/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/artur-rios/yggdrasil/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/artur-rios/yggdrasil/compare/v0.13.24...v0.14.0

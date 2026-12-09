@@ -109,24 +109,29 @@ class TelemetryRouteTests(unittest.TestCase):
         self.assertEqual(environment["GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH"],
                          "/etc/grafana/dashboards/overview.json")
         volumes = grafana["volumes"]
-        self.assertIn("${YGG_TELEMETRY_DIR}/grafana/provisioning:/etc/grafana/provisioning:ro", [
+        self.assertIn("${YGG_TELEMETRY_GRAFANA_DIR}/provisioning:/etc/grafana/provisioning:ro", [
             v.replace(":?run through scripts/platform.sh", "") for v in volumes])
-        self.assertIn("${YGG_TELEMETRY_DIR}/grafana/dashboards:/etc/grafana/dashboards:ro", [
+        self.assertIn("${YGG_TELEMETRY_GRAFANA_DIR}/dashboards:/etc/grafana/dashboards:ro", [
             v.replace(":?run through scripts/platform.sh", "") for v in volumes])
         self.assertFalse([v for v in volumes if v.startswith("./grafana")], volumes)
 
-    def test_given_the_services_that_mount_the_tree_when_read_then_each_is_recreated_by_its_hash(self):
-        for service in ("grafana", "prometheus", "node-exporter"):
+    def test_given_the_services_that_mount_a_part_when_read_then_each_is_recreated_by_its_own_hash(self):
+        for service, part in (("grafana", "GRAFANA"), ("prometheus", "PROMETHEUS"), ("node-exporter", "TEXTFILE")):
             labels = self.labels(service)
             self.assertEqual(labels["yggdrasil.telemetry-hash"],
-                             "${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}", service)
-            self.assertTrue([v for v in self.services[service]["volumes"] if "YGG_TELEMETRY_DIR" in v], service)
+                             f"${{YGG_TELEMETRY_{part}_HASH:?run through scripts/platform.sh}}", service)
+            self.assertTrue([v for v in self.services[service]["volumes"] if f"YGG_TELEMETRY_{part}_DIR" in v],
+                            service)
 
     def test_given_ci_when_it_validates_the_compose_file_then_it_exports_every_variable_platform_sh_provides(self):
         # ci/platform.sh runs `docker compose config` on this file; a variable only platform.sh sets stops it
         # with "required variable ... is missing a value" (seen live for the telemetry tree's two).
         required = set(re.findall(r"\$\{([A-Z_]+):\?run through scripts/platform\.sh\}", COMPOSE.read_text()))
-        self.assertIn("YGG_TELEMETRY_DIR", required)
+        for part in ("GRAFANA", "PROMETHEUS", "TEXTFILE"):
+            self.assertIn(f"YGG_TELEMETRY_{part}_DIR", required)
+            self.assertIn(f"YGG_TELEMETRY_{part}_HASH", required)
+        self.assertNotIn("YGG_TELEMETRY_DIR", required)
+        self.assertNotIn("YGG_TELEMETRY_HASH", required)
         ci = CI.read_text()
         for name in sorted(required):
             self.assertTrue(re.search(rf"(?m)^\s*export\b[^\n]*\b{name}\b", ci), f"ci/platform.sh does not export {name}")
