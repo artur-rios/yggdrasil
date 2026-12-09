@@ -1,6 +1,6 @@
 # Shipped third-party dashboards and a split telemetry tree: design
 
-Date: 2026-12-09. Status: for the owner's approval.
+Date: 2026-12-09. Status: approved by the owner, 2026-12-09.
 
 "(designer's call)" marks a decision made while writing this document that the owner has not specifically weighed
 in on. Everything else was the owner's decision. The monitoring this builds on is
