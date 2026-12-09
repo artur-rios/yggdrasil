@@ -476,7 +476,7 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(self.trees(), sorted(d.name for d in first.values()))
         self.assertEqual(self.secrets_leftovers(), ["telemetry"])
 
-    def test_given_only_a_dashboard_changed_when_up_again_then_only_the_grafana_part_moves(self):
+    def test_given_only_grafanas_settings_changed_when_up_again_then_only_the_grafana_part_moves(self):
         self.assertEqual(self.up(self.UP).returncode, 0)
         first, hashes = self.part_dirs(), self.part_hashes()
         self.log.unlink()
@@ -490,6 +490,41 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(second["grafana"].name, f"grafana-{changed['grafana']}")
         # The old Grafana part goes once Compose has succeeded; the other two stay.
         self.assertFalse(first["grafana"].exists())
+        self.assertEqual(self.trees(), sorted(d.name for d in second.values()))
+
+    # A watched host: the watchdog probes the viewer's Grafana. The rule depends on there being a URL, not on which.
+    WATCHED = "TELEMETRY_USERS='grafana:$apr1$abc$def'\nTELEMETRY_WATCHDOG_URL=https://{}/api/health\n"
+
+    def test_given_only_the_users_file_changed_when_up_again_then_only_the_textfile_part_moves(self):
+        self.assertEqual(self.up(self.UP).returncode, 0)
+        first, hashes = self.part_dirs(), self.part_hashes()
+        self.log.unlink()
+        other = self.temp / "passwd-other"
+        other.write_text(self.passwd.read_text() + "bob:x:1002:1002::/home/bob:/bin/bash\n")
+        self.env["YGG_PASSWD_FILE"] = str(other)
+        self.assertEqual(self.up(self.UP).returncode, 0)
+        second, changed = self.part_dirs(), self.part_hashes()
+        for part in ("grafana", "prometheus"):
+            self.assertEqual(second[part], first[part], part)
+            self.assertEqual(changed[part], hashes[part], part)
+        self.assertNotEqual(second["textfile"], first["textfile"])
+        self.assertIn("bob", (second["textfile"] / "users.prom").read_text())
+        self.assertFalse(first["textfile"].exists())
+        self.assertEqual(self.trees(), sorted(d.name for d in second.values()))
+
+    def test_given_only_the_watchdog_target_changed_when_up_again_then_only_the_prometheus_part_moves(self):
+        self.assertEqual(self.up(self.UP + self.WATCHED.format("grafana-dev.example.com")).returncode, 0)
+        first, hashes = self.part_dirs(), self.part_hashes()
+        self.log.unlink()
+        self.assertEqual(self.up(self.UP + self.WATCHED.format("grafana.example.org")).returncode, 0)
+        second, changed = self.part_dirs(), self.part_hashes()
+        # The target is in prometheus/watchdog.json only; Grafana's alert rule just needs a URL to exist.
+        for part in ("grafana", "textfile"):
+            self.assertEqual(second[part], first[part], part)
+            self.assertEqual(changed[part], hashes[part], part)
+        self.assertNotEqual(second["prometheus"], first["prometheus"])
+        self.assertIn("grafana.example.org", (second["prometheus"] / "watchdog.json").read_text())
+        self.assertFalse(first["prometheus"].exists())
         self.assertEqual(self.trees(), sorted(d.name for d in second.values()))
 
     def test_given_a_changed_setting_when_up_then_new_part_directories_are_used_and_the_old_ones_removed_after_compose_succeeds(self):

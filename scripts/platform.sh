@@ -256,7 +256,9 @@ publish_telemetry_config() {
     fi
     telemetry_part_path[$part]=$live
   done
-  rm -rf "$telemetry_dir"
+  # Fails when the render holds anything beyond telemetry_parts: nothing would mount it, so say so.
+  rmdir "$telemetry_dir" 2>/dev/null \
+    || die "the telemetry render holds more than ${telemetry_parts[*]}: add the new part to telemetry_parts"
   use_telemetry_config
 }
 
