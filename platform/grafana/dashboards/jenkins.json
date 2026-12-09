@@ -499,7 +499,7 @@
     {
       "type": "stat",
       "title": "Executors busy",
-      "description": "Executors running a build, over every node label.",
+      "description": "Executors running a build, every node counted once.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-${server}"
@@ -511,7 +511,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "sum(default_jenkins_executors_busy{app=\"jenkins\"})",
+          "expr": "jenkins_executor_in_use_value{app=\"jenkins\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true,
@@ -563,7 +563,7 @@
     {
       "type": "stat",
       "title": "Executors idle",
-      "description": "Executors waiting for a build.",
+      "description": "Executors waiting for a build, every node counted once.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-${server}"
@@ -575,7 +575,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "sum(default_jenkins_executors_idle{app=\"jenkins\"})",
+          "expr": "jenkins_executor_free_value{app=\"jenkins\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true,
@@ -627,7 +627,7 @@
     {
       "type": "stat",
       "title": "Executors online",
-      "description": "Busy plus idle.",
+      "description": "Busy plus idle: every executor of every online node, counted once.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-${server}"
@@ -639,7 +639,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "sum(default_jenkins_executors_online{app=\"jenkins\"})",
+          "expr": "jenkins_executor_count_value{app=\"jenkins\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true,
@@ -788,7 +788,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "count(default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 2)",
+          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 2))",
           "legendFormat": "",
           "refId": "A",
           "range": true,
@@ -856,7 +856,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "count(default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 1)",
+          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 1))",
           "legendFormat": "",
           "refId": "A",
           "range": true,
@@ -986,7 +986,7 @@
     {
       "type": "timeseries",
       "title": "Success ratio",
-      "description": "The share of builds that succeeded in each interval, over every job. No line when nothing was built.",
+      "description": "The share of builds that succeeded in each window, over every job: per window, not overall. Each job's counters start at 1 on its first build and reset when Jenkins restarts, so a window around either is not exact. No line when nothing was built.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-${server}"
@@ -1047,7 +1047,7 @@
     {
       "type": "table",
       "title": "Jobs by last result, failing first",
-      "description": "One row per job as Jenkins reports it (a multibranch job is one row per branch or pull request, as repository/branch). Failures first, then unstable, then aborted, then the rest; the most recently started first within each.",
+      "description": "One row per job as Jenkins reports it. A multibranch job is one row per branch, tag or pull request, shown as repository/branch: an encoded slash (%2F, up to two) is decoded and an @ is shown spaced. Failures first, then unstable, then aborted, then the rest; the most recently started first within each.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-${server}"
@@ -1059,7 +1059,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"})",
+          "expr": "label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\")",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -1072,7 +1072,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "max by (jenkins_job) (default_jenkins_builds_last_build_duration_milliseconds{app=\"jenkins\"})",
+          "expr": "label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_duration_milliseconds{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\")",
           "legendFormat": "",
           "refId": "B",
           "range": false,
@@ -1085,7 +1085,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "max by (jenkins_job) (default_jenkins_builds_last_build_start_time_milliseconds{app=\"jenkins\"})",
+          "expr": "label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_start_time_milliseconds{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\")",
           "legendFormat": "",
           "refId": "C",
           "range": false,
@@ -1098,7 +1098,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "sort_desc(((3 * (max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}) == bool 2) + 2 * (max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}) == bool 1) + (max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}) == bool 4)) * 10000000000000) + on(jenkins_job) max by (jenkins_job) (default_jenkins_builds_last_build_start_time_milliseconds{app=\"jenkins\"}))",
+          "expr": "sort_desc(((3 * (label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\") == bool 2) + 2 * (label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\") == bool 1) + (label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\") == bool 4)) * 10000000000000) + on(jenkins_job) label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_start_time_milliseconds{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\"))",
           "legendFormat": "",
           "refId": "D",
           "range": false,

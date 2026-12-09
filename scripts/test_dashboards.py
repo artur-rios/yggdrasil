@@ -36,10 +36,10 @@ METRICS = re.compile(r"^(node_[A-Za-z0-9_]+|container_cpu_usage_seconds_total|co
                      r"|traefik_entrypoint_requests_total|traefik_entrypoint_request_duration_seconds_(bucket|count)"
                      r"|traefik_service_requests_total|traefik_service_request(s|_duration)_(seconds_)?(bucket|count|sum|bytes_total)"
                      r"|traefik_service_responses_bytes_total|up|probe_success"
-                     r"|default_jenkins_(up|uptime|version_info|nodes_online|executors_(busy|idle|online|queue_length)"
+                     r"|default_jenkins_(up|uptime|version_info|nodes_online"
                      r"|builds_(last_build_(result_ordinal|duration_milliseconds|start_time_milliseconds)"
                      r"|success_build_count_total|total_build_count_total))"
-                     r"|jenkins_(plugins_(failed|withUpdate)|queue_(size|blocked|buildable|pending|stuck)_value"
+                     r"|jenkins_(executor_(in_use|free|count)_value|plugins_(failed|withUpdate)|queue_(size|blocked|buildable|pending|stuck)_value"
                      r"|job_(waiting|blocked|buildable|building)_duration|node_(online|offline)_value|node_builds_count)"
                      r"|jvm_(memory_bytes_(used|max)|gc_collection_seconds_sum|threads_(current|peak|daemon)))\Z")
 WORDS = {
@@ -480,22 +480,52 @@ class JenkinsQueryTests(PromtoolCase):
         expr = jenkins_expr("Success ratio")
         self.evaluate(series, expr, [{"labels": "{}", "value": 0.5}])
 
-    def test_given_executors_by_label_when_busy_and_idle_run_then_they_sum_to_online(self):
-        def executors(metric, label, value):
-            return (f'default_jenkins_executors_{metric}{{app="jenkins",job="catalog",label="{label}"}}',
-                    f"{value}+0x30")
-        series = [executors("busy", "ci", 4), executors("idle", "ci", 6), executors("online", "ci", 10),
-                  executors("busy", "release", 0), executors("idle", "release", 1),
-                  executors("online", "release", 1)]
+    def test_given_executors_and_a_node_with_two_labels_when_busy_and_idle_run_then_they_sum_to_online_once(self):
+        # The plugin's totals count each executor once; per-label series would count a two-label node twice.
+        def executors(metric, value):
+            return f'jenkins_executor_{metric}_value{{app="jenkins",job="catalog"}}', f"{value}+0x30"
+        series = [executors("in_use", 4), executors("free", 9), executors("count", 13),
+                  ('default_jenkins_executors_online{app="jenkins",label="ci"}', "10+0x30"),
+                  ('default_jenkins_executors_online{app="jenkins",label="shared"}', "10+0x30")]
         busy, idle, online = (jenkins_expr("Executors busy"), jenkins_expr("Executors idle"),
                               jenkins_expr("Executors online"))
-        self.evaluate(series, busy, [{"labels": "{}", "value": 4}])
-        self.evaluate(series, idle, [{"labels": "{}", "value": 7}])
-        self.evaluate(series, f"({busy}) + ({idle}) == ({online})", [{"labels": "{}", "value": 11}])
+        self.evaluate(series, busy, [{"labels": '{__name__="jenkins_executor_in_use_value",app="jenkins",job="catalog"}', "value": 4}])
+        self.evaluate(series, idle, [{"labels": '{__name__="jenkins_executor_free_value",app="jenkins",job="catalog"}', "value": 9}])
+        self.evaluate(series, f"({busy}) + ({idle}) == ({online})", [{"labels": '{app="jenkins",job="catalog"}', "value": 13}])
+
+    def test_given_encoded_and_at_job_names_when_the_table_queries_run_then_names_are_readable_and_ranked_alike(self):
+        result = "default_jenkins_builds_last_build_result_ordinal"
+        start = "default_jenkins_builds_last_build_start_time_milliseconds"
+        names = {"shop/release%2F1.2": 2, "shop/feature%2Fa%2Fb": 0, "site/tool@3.0.1": 1, "site/main": 0}
+        series = []
+        for job, ordinal in names.items():
+            series += [self.build(result, job, ordinal), self.build(start, job, 100)]
+        self.evaluate(series, jenkins_expr("Jobs by last result, failing first", 0), [
+            {"labels": '{jenkins_job="shop/release/1.2"}', "value": 2},
+            {"labels": '{jenkins_job="shop/feature/a/b"}', "value": 0},
+            {"labels": '{jenkins_job="site/tool @ 3.0.1"}', "value": 1},
+            {"labels": '{jenkins_job="site/main"}', "value": 0}])
+        self.evaluate(series, jenkins_expr("Jobs by last result, failing first", 3), [
+            {"labels": '{jenkins_job="shop/release/1.2"}', "value": 30000000000100},
+            {"labels": '{jenkins_job="shop/feature/a/b"}', "value": 100},
+            {"labels": '{jenkins_job="site/tool @ 3.0.1"}', "value": 20000000000100},
+            {"labels": '{jenkins_job="site/main"}', "value": 100}])
+
+    def test_given_jobs_failing_when_counted_then_a_job_scraped_twice_counts_once(self):
+        result = "default_jenkins_builds_last_build_result_ordinal"
+        series = [self.build(result, "shop/main", 2), self.build(result, "shop/main", 2, "other:8080"),
+                  self.build(result, "site/main", 2), self.build(result, "site/PR-1", 1)]
+        self.evaluate(series, jenkins_expr("Jobs failing"), [{"labels": "{}", "value": 2}])
+        self.evaluate(series, jenkins_expr("Jobs unstable"), [{"labels": "{}", "value": 1}])
+
+    def test_given_the_success_ratio_when_read_then_its_description_says_it_is_per_window(self):
+        panel = next(p for p in every_panel(load("jenkins")) if p["title"] == "Success ratio")
+        self.assertIn("per window", panel["description"])
+        self.assertIn("reset when Jenkins restarts", panel["description"])
 
     def test_given_no_jenkins_series_when_the_stat_and_table_queries_run_then_they_return_nothing(self):
         other = [('up{app="traefik",job="catalog"}', "1+0x30")]
-        for title, index in (("Jenkins up", 0), ("Executors busy", 0), ("Queue length", 0), ("Nodes online", 0),
+        for title, index in (("Jenkins up", 0), ("Executors busy", 0), ("Jobs failing", 0), ("Queue length", 0), ("Nodes online", 0),
                              ("Jobs by last result, failing first", 3), ("Success ratio", 0)):
             self.evaluate(other, jenkins_expr(title, index), [])
 
