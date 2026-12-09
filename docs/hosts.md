@@ -64,7 +64,7 @@ mirrors, is [cutover.md](cutover.md) (carried out for this installation on 2026-
 | Runs | Traefik, Forgejo, the Jenkins controller, monitoring, the CI agent and its checks, Renovate, AI sessions | Traefik, status API, console, monitoring, the applications, the deploy agent |
 | Compose profiles in `platform.env` | `forge,jenkins`, run by `ygg` | `apps,agent`, run by `ygg` |
 | Build agents | `ci` (10 executors, at most 4 checks at a time) and `release` (1), each started by `ygg agent up --user …` ([agent.env](#6-credentials), [setup.md 9.8](setup.md#98-the-ci-and-release-agents)) | none: its deploy agent is the `agent` profile |
-| Public names | `git.techcraftsmen.net`, `jenkins.techcraftsmen.net`, and its own dashboards: `traefik-dev.techcraftsmen.net`, `grafana-dev.techcraftsmen.net` | **`techcraftsmen.net`**: the applications and APIs, `yggdrasil.`, `traefik.`, `grafana.`. **`artur-rios.tech`**: the static and docs sites |
+| Public names | `git.techcraftsmen.net`, `jenkins.techcraftsmen.net`, and its own dashboards: `traefik-dev.techcraftsmen.net`, `grafana-dev.techcraftsmen.net`. Not routed: Jenkins' `/prometheus/` and Grafana's `/metrics`, scraped over the Docker network ([setup.md](setup.md#observability)) | **`techcraftsmen.net`**: the applications and APIs, `yggdrasil.`, `traefik.`, `grafana.` (not its `/metrics`). **`artur-rios.tech`**: the static and docs sites |
 | Cloudflare | DNS only (grey cloud) | Proxied (orange cloud) |
 | Inbound ports | 22 (SSH), 80, 443, 2222 (Forgejo's git over SSH) | 22; 80 and 443 only from Cloudflare's address ranges |
 | Jenkins agents | `ci`, `release` | its deploy agent (`vps` in the default catalog) |
