@@ -47,8 +47,12 @@ class PlatformTests(unittest.TestCase):
                           'echo "PROMETHEUS_CONFIG_FILE=${PROMETHEUS_CONFIG_FILE:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_TRAEFIK_CONFIG_HASH=${YGG_TRAEFIK_CONFIG_HASH:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'if [[ " $* " == *" up --detach "* && -n "${FAKE_DOCKER_FAIL_UP:-}" ]]; then exit 1; fi\n'
-                          'echo "YGG_TELEMETRY_DIR=${YGG_TELEMETRY_DIR:-}" >>"$FAKE_DOCKER_LOG"\n'
-                          'echo "YGG_TELEMETRY_HASH=${YGG_TELEMETRY_HASH:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          'for part in GRAFANA PROMETHEUS TEXTFILE; do\n'
+                          '  for kind in DIR HASH; do\n'
+                          '    name="YGG_TELEMETRY_${part}_${kind}"\n'
+                          '    echo "$name=${!name:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          '  done\n'
+                          'done\n'
                           'echo "YGG_TELEMETRY_ROUTE=${YGG_TELEMETRY_ROUTE:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_CASC_CONFIG=${YGG_CASC_CONFIG:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "FORGE_URL=${FORGE_URL:-}" >>"$FAKE_DOCKER_LOG"\n'
@@ -387,12 +391,24 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
         self.assertFalse((self.secrets / "last-good").exists())
 
-    def telemetry_dir(self):
-        # The last call's: `up` checks the engine (`docker info`) before it publishes the live tree.
-        return pathlib.Path(re.findall(r"YGG_TELEMETRY_DIR=(\S*)", self.docker_calls())[-1])
+    PARTS = ("grafana", "prometheus", "textfile")
 
-    def telemetry_hash(self):
-        return re.findall(r"YGG_TELEMETRY_HASH=(\S*)", self.docker_calls())[-1]
+    def part_dir(self, part):
+        # The last call's: `up` checks the engine (`docker info`) before it publishes the live parts.
+        return pathlib.Path(re.findall(rf"YGG_TELEMETRY_{part.upper()}_DIR=(\S*)", self.docker_calls())[-1])
+
+    def part_hash(self, part):
+        return re.findall(rf"YGG_TELEMETRY_{part.upper()}_HASH=(\S*)", self.docker_calls())[-1]
+
+    def part_dirs(self):
+        return {part: self.part_dir(part) for part in self.PARTS}
+
+    def part_hashes(self):
+        return {part: self.part_hash(part) for part in self.PARTS}
+
+    def telemetry_dir(self):
+        """The directory the parts are published in (or rendered in, for the other commands)."""
+        return self.part_dir("grafana").parent
 
     def telemetry_listing(self, directory):
         return sorted((str(p.relative_to(directory)), p.read_bytes() if p.is_file() else None)
@@ -404,56 +420,94 @@ class PlatformTests(unittest.TestCase):
     def trees(self):
         return sorted(p.name for p in (self.secrets / "telemetry").iterdir())
 
-    def test_given_up_when_rendered_then_the_telemetry_tree_is_published_under_secrets_world_readable(self):
+    UP = "ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n"
+    # Changes only what Grafana provisions (its contact point), not the watchdog or the users file.
+    CONTACT = "TELEGRAM_BOT_TOKEN=123456:abcDEF\nTELEGRAM_CHAT_ID=-100123\n"
+
+    def test_given_up_when_rendered_then_each_part_is_published_as_its_own_content_addressed_directory(self):
         old_umask = os.umask(0o077)
         self.addCleanup(os.umask, old_umask)
-        result = self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n")
+        result = self.up(self.UP)
         self.assertEqual(result.returncode, 0, result.stderr)
-        digest = self.telemetry_hash()
-        self.assertRegex(digest, r"^[0-9a-f]{64}$")
-        live = self.secrets / "telemetry" / digest
-        self.assertEqual(self.telemetry_dir(), live)
-        self.assertIn("alice", (live / "textfile" / "users.prom").read_text())
-        self.assertTrue((live / "grafana" / "provisioning" / "datasources" / "datasources.yml").is_file())
-        # Grafana, Prometheus and node-exporter read it as "other", whatever the umask of the user.
-        for path in [live.parent, live, *live.rglob("*")]:
-            mode = path.stat().st_mode
-            self.assertTrue(mode & 0o004 and (not path.is_dir() or mode & 0o001), f"{path}: {oct(mode)}")
-        # Only the tree: no temporary directory of the render is left next to it.
-        self.assertEqual(self.trees(), [digest])
+        live = {}
+        for part in self.PARTS:
+            digest = self.part_hash(part)
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+            live[part] = self.secrets / "telemetry" / f"{part}-{digest}"
+            # Grafana's two mounts are subdirectories of its part; the others mount the part itself.
+            self.assertEqual(self.part_dir(part), live[part])
+            # The hash is the part's own: its files' paths and contents.
+            expected = subprocess.run(
+                "find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1",
+                shell=True, cwd=live[part], capture_output=True, text=True).stdout.strip()
+            self.assertEqual(digest, expected, part)
+        self.assertEqual(len(set(self.part_hashes().values())), 3)
+        self.assertIn("alice", (live["textfile"] / "users.prom").read_text())
+        self.assertTrue((live["grafana"] / "provisioning" / "datasources" / "datasources.yml").is_file())
+        self.assertTrue((live["prometheus"] / "watchdog.json").is_file())
+        # Grafana, Prometheus and node-exporter read them as "other", whatever the umask of the user.
+        for directory in live.values():
+            for path in [directory.parent, directory, *directory.rglob("*")]:
+                mode = path.stat().st_mode
+                self.assertTrue(mode & 0o004 and (not path.is_dir() or mode & 0o001), f"{path}: {oct(mode)}")
+        # Only the three parts: no temporary directory of the render is left next to them.
+        self.assertEqual(self.trees(), sorted(path.name for path in live.values()))
         self.assertEqual(self.secrets_leftovers(), ["telemetry"])
 
-    def test_given_two_ups_with_unchanged_settings_when_run_then_the_same_tree_directory_is_kept_and_its_files_survive(self):
-        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
-        first = self.telemetry_dir()
-        file = first / "textfile" / "users.prom"
-        before = (first.stat().st_ino, file.stat().st_ino, file.read_text())
+    def test_given_nothing_changed_when_up_again_then_every_part_keeps_its_directory(self):
+        self.assertEqual(self.up(self.UP).returncode, 0)
+        first = self.part_dirs()
+        hashes = self.part_hashes()
+        before = {part: (d.stat().st_ino, (d / "users.prom").stat().st_ino if part == "textfile" else None)
+                  for part, d in first.items()}
         # What a running container holds on to: the directory itself.
-        held = os.open(first, os.O_RDONLY)
-        self.addCleanup(os.close, held)
+        held = [os.open(d, os.O_RDONLY) for d in first.values()]
+        for fd in held:
+            self.addCleanup(os.close, fd)
         self.log.unlink()
-        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
-        self.assertEqual(self.telemetry_dir(), first)
-        self.assertEqual((first.stat().st_ino, file.stat().st_ino, file.read_text()), before)
-        self.assertEqual(os.fstat(held).st_ino, first.stat().st_ino)
-        self.assertEqual(self.trees(), [first.name])
+        self.assertEqual(self.up(self.UP).returncode, 0)
+        self.assertEqual(self.part_dirs(), first)
+        self.assertEqual(self.part_hashes(), hashes)
+        for part, directory in first.items():
+            inode = (directory.stat().st_ino, (directory / "users.prom").stat().st_ino if part == "textfile" else None)
+            self.assertEqual(inode, before[part], part)
+        for fd, directory in zip(held, first.values()):
+            self.assertEqual(os.fstat(fd).st_ino, directory.stat().st_ino)
+        self.assertEqual(self.trees(), sorted(d.name for d in first.values()))
         self.assertEqual(self.secrets_leftovers(), ["telemetry"])
 
-    def test_given_a_changed_setting_when_up_then_a_new_tree_directory_is_used_and_the_old_one_removed_after_compose_succeeds(self):
-        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
-        first = self.telemetry_dir()
+    def test_given_only_a_dashboard_changed_when_up_again_then_only_the_grafana_part_moves(self):
+        self.assertEqual(self.up(self.UP).returncode, 0)
+        first, hashes = self.part_dirs(), self.part_hashes()
         self.log.unlink()
-        self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\nTELEMETRY_LOCAL_NAME=devops\n").returncode, 0)
-        second = self.telemetry_dir()
-        self.assertNotEqual(second, first)
-        self.assertEqual(second.name, self.telemetry_hash())
-        self.assertFalse(first.exists())
-        self.assertEqual(self.trees(), [second.name])
+        self.assertEqual(self.up(self.UP + self.CONTACT).returncode, 0)
+        second, changed = self.part_dirs(), self.part_hashes()
+        for part in ("prometheus", "textfile"):
+            self.assertEqual(second[part], first[part], part)
+            self.assertEqual(changed[part], hashes[part], part)
+        self.assertNotEqual(second["grafana"], first["grafana"])
+        self.assertNotEqual(changed["grafana"], hashes["grafana"])
+        self.assertEqual(second["grafana"].name, f"grafana-{changed['grafana']}")
+        # The old Grafana part goes once Compose has succeeded; the other two stay.
+        self.assertFalse(first["grafana"].exists())
+        self.assertEqual(self.trees(), sorted(d.name for d in second.values()))
 
-    def test_given_compose_up_fails_when_up_then_the_previous_tree_directory_is_kept(self):
+    def test_given_a_changed_setting_when_up_then_new_part_directories_are_used_and_the_old_ones_removed_after_compose_succeeds(self):
+        self.assertEqual(self.up(self.UP).returncode, 0)
+        first = self.part_dirs()
+        self.log.unlink()
+        self.assertEqual(self.up(self.UP + "TELEMETRY_LOCAL_NAME=devops\n").returncode, 0)
+        second = self.part_dirs()
+        self.assertNotEqual(second["grafana"], first["grafana"])
+        for part, directory in second.items():
+            self.assertEqual(directory.name, f"{part}-{self.part_hash(part)}")
+        self.assertFalse(first["grafana"].exists())
+        self.assertEqual(self.trees(), sorted(d.name for d in second.values()))
+
+    def test_given_compose_up_fails_when_up_then_the_previous_parts_are_kept(self):
         self.use_store({"ENVIRONMENTS": "production", "COMPOSE_PROFILES": "apps"}, {})
         self.assertEqual(self.run_platform("up").returncode, 0)
-        first = self.telemetry_dir()
+        first = self.part_dirs()
         kept = self.telemetry_listing(self.secrets / "last-good" / "telemetry")
         import sys
         sys.path.insert(0, str(SCRIPT.parent))
@@ -463,15 +517,30 @@ class PlatformTests(unittest.TestCase):
         self.env["FAKE_DOCKER_FAIL_UP"] = "1"
         result = self.run_platform("up")
         self.assertNotEqual(result.returncode, 0)
-        # The containers that still run on it keep their files, and last-good is still the old tree.
-        self.assertTrue((first / "textfile" / "users.prom").is_file())
+        # The containers that still run on them keep their files, and last-good is still the old tree.
+        for part, directory in first.items():
+            self.assertTrue(directory.is_dir(), part)
+        self.assertTrue((first["textfile"] / "users.prom").is_file())
         self.assertEqual(self.telemetry_listing(self.secrets / "last-good" / "telemetry"), kept)
         self.assertNotIn(".render", "".join(self.trees()))
         # The next successful up removes what is no longer used.
         del self.env["FAKE_DOCKER_FAIL_UP"]
         self.assertEqual(self.run_platform("up").returncode, 0)
-        self.assertEqual(self.trees(), [self.telemetry_dir().name])
-        self.assertFalse(first.exists())
+        self.assertEqual(self.trees(), sorted(d.name for d in self.part_dirs().values()))
+        self.assertFalse(first["grafana"].exists())
+
+    def test_given_a_tree_from_0_15_when_up_then_it_is_pruned_after_compose_succeeds(self):
+        old = self.secrets / "telemetry" / ("ab" * 32)
+        (old / "grafana" / "provisioning").mkdir(parents=True)
+        (old / "grafana" / "provisioning" / "old.yml").write_text("old\n")
+        self.env["FAKE_DOCKER_FAIL_UP"] = "1"
+        self.assertNotEqual(self.up(self.UP).returncode, 0)
+        # A failed up prunes nothing: a 0.15 container may still mount it.
+        self.assertTrue((old / "grafana" / "provisioning" / "old.yml").is_file())
+        del self.env["FAKE_DOCKER_FAIL_UP"]
+        self.assertEqual(self.up(self.UP).returncode, 0)
+        self.assertFalse(old.exists())
+        self.assertEqual(self.trees(), sorted(d.name for d in self.part_dirs().values()))
 
     def test_given_config_when_run_then_the_live_telemetry_tree_is_not_touched(self):
         self.assertEqual(self.up("ENVIRONMENTS=production\nCOMPOSE_PROFILES=apps\n").returncode, 0)
@@ -506,7 +575,10 @@ class PlatformTests(unittest.TestCase):
         result = self.run_platform("up")
         self.assertEqual(result.returncode, 0, result.stderr)
         kept = self.secrets / "last-good" / "telemetry"
-        self.assertEqual(self.telemetry_listing(kept), self.telemetry_listing(self.telemetry_dir()))
+        # One tree, as 0.15.0 saved it, holding the three live parts.
+        for part, directory in self.part_dirs().items():
+            self.assertEqual(self.telemetry_listing(kept / part), self.telemetry_listing(directory), part)
+        self.assertEqual(sorted(p.name for p in kept.iterdir()), sorted(self.PARTS))
         self.assertIn("alice", (kept / "textfile" / "users.prom").read_text())
         self.assertEqual(sorted(p.name for p in (self.secrets / "last-good").iterdir()),
                          ["acme.env", "platform.env", "telemetry", "traefik.yml"])
@@ -522,8 +594,19 @@ class PlatformTests(unittest.TestCase):
         self.log.unlink()
         result = self.run_platform("up", "--last-good")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.telemetry_dir(), kept)
+        self.assertEqual(self.part_dirs(), {part: kept / part for part in self.PARTS})
         self.assertEqual(self.secrets_leftovers(), ["telemetry"])
+
+    def test_given_last_good_when_run_then_the_six_variables_point_into_the_saved_tree(self):
+        self.use_store({"ENVIRONMENTS": "production", "COMPOSE_PROFILES": "apps"}, {})
+        self.assertEqual(self.run_platform("up").returncode, 0)
+        kept = self.secrets / "last-good" / "telemetry"
+        hashes = self.part_hashes()
+        self.log.unlink()
+        self.assertEqual(self.run_platform("config", "--last-good").returncode, 0)
+        self.assertEqual(self.part_dirs(), {part: kept / part for part in self.PARTS})
+        # The labels are the parts' own hashes, the same a live up gave them.
+        self.assertEqual(self.part_hashes(), hashes)
 
     def test_given_last_good_without_a_telemetry_tree_when_run_then_it_says_to_run_up_once(self):
         self.use_store({"ENVIRONMENTS": "production", "COMPOSE_PROFILES": "apps"}, {})

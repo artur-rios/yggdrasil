@@ -179,27 +179,33 @@ publish_traefik_config() {
   use_traefik_config
 }
 
-# The telemetry tree: Grafana's provisioning and dashboards, and the small inputs of Prometheus and
-# node-exporter (the watchdog's targets, which uid is which user), rendered from the settings by
-# scripts/telemetry_config.py, which explains each setting and refuses a wrong one. Compose
-# bind-mounts parts of it, so it lives where Traefik's file does: only `up` publishes one
+# The telemetry configuration: Grafana's provisioning and dashboards, and the small inputs of Prometheus
+# and node-exporter (the watchdog's targets, which uid is which user), rendered from the settings by
+# scripts/telemetry_config.py, which explains each setting and refuses a wrong one. It is rendered as
+# one tree of three parts, grafana/, prometheus/ and textfile/, and each part is what one container
+# mounts. Compose bind-mounts them, so they live where Traefik's file does: only `up` publishes them
 # (publish_telemetry_config), the other commands get a copy in the run directory, and --last-good
-# reuses the copy kept with the rest, without rendering.
+# reuses the copy kept with the rest (one tree, <secrets>/last-good/telemetry), without rendering.
 #
 # A bind mount holds on to the directory it was given, not to the path, so a directory a container
-# mounts is never replaced or deleted under it. The live trees are content-addressed:
-# <secrets>/telemetry/<hash>, the hash being the tree's own (use_telemetry_config). `up` renders into
-# a temporary directory next to them and renames it to its hash; when that directory exists already,
-# the identical tree is in use and the new render is discarded, so an `up` with nothing changed
-# leaves every mounted directory as it is. A changed tree is a new path and a new hash, which is also
-# a label on the containers that mount it (compose.yml), and that is what makes `up` recreate them.
-# The older trees are removed only once Compose has succeeded (prune_telemetry_trees): a failed `up`
-# leaves the containers that still run on the previous tree their files.
+# mounts is never replaced or deleted under it. The live parts are content-addressed, each on its own:
+# <secrets>/telemetry/<part>-<hash>, the hash being the part's own (use_telemetry_config). `up` renders
+# into a temporary directory next to them and renames each part to its hash; when that directory exists
+# already, the identical part is in use and the new render of it is discarded, so an `up` with nothing
+# changed leaves every mounted directory as it is, and one that changes a dashboard moves only
+# Grafana's part: Prometheus and node-exporter keep their directories and are not recreated. A changed
+# part is a new path and a new hash, which is also a label on the container that mounts it
+# (compose.yml), and that is what makes `up` recreate it. The older parts are removed only once
+# Compose has succeeded (prune_telemetry_trees): a failed `up` leaves the containers that still run on
+# the previous parts their files.
 #
-# The tree is world-readable (chmod a+rX, whatever the umask): the three images run as users of
+# The parts are world-readable (chmod a+rX, whatever the umask): the three images run as users of
 # their own, which are "other" to the files. <secrets> itself stays private to this user: Docker
-# resolves a bind mount's source as the engine's owner, so only the mounted tree needs to be readable.
-#
+# resolves a bind mount's source as the engine's owner, so only the mounted parts need to be readable.
+telemetry_parts=(grafana prometheus textfile)
+# Where each part is, once `up` has published it; before that (and with --last-good) it is in telemetry_dir.
+declare -A telemetry_part_path=()
+
 # render_telemetry_config <directory>: renders into a new directory there and points telemetry_dir at it.
 render_telemetry_config() {
   local partial
@@ -213,36 +219,59 @@ render_telemetry_config() {
   telemetry_dir=$partial
 }
 
-# The tree Compose is given: its path, and its hash (sha256 over the paths and contents of its files,
-# so a changed file or a renamed one changes it).
-use_telemetry_config() {
-  export YGG_TELEMETRY_DIR="$telemetry_dir"
-  YGG_TELEMETRY_HASH=$(cd "$telemetry_dir" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1) \
-    || die "cannot read $telemetry_dir"
-  export YGG_TELEMETRY_HASH
+# telemetry_part_dir <part>: where the part is now.
+telemetry_part_dir() { echo "${telemetry_part_path[$1]:-$telemetry_dir/$1}"; }
+
+# telemetry_part_hash <directory>: sha256 over the paths and contents of the part's files, so a changed
+# file or a renamed one changes it.
+telemetry_part_hash() {
+  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
 }
 
-# `up`, once its checks passed: the rendered tree becomes <secrets>/telemetry/<hash>, or is
+# The parts Compose is given: each one's path and hash (YGG_TELEMETRY_<PART>_DIR and _HASH).
+use_telemetry_config() {
+  local part dir digest upper
+  for part in "${telemetry_parts[@]}"; do
+    dir=$(telemetry_part_dir "$part")
+    [[ -d "$dir" ]] || die "the telemetry configuration has no $part part ($dir)"
+    digest=$(telemetry_part_hash "$dir") || die "cannot read $dir"
+    upper=${part^^}
+    export "YGG_TELEMETRY_${upper}_DIR=$dir" "YGG_TELEMETRY_${upper}_HASH=$digest"
+  done
+}
+
+# `up`, once its checks passed: each rendered part becomes <secrets>/telemetry/<part>-<hash>, or is
 # discarded when that exists already.
 publish_telemetry_config() {
   [[ -n "$last_good" ]] && return
-  local live="$secrets/telemetry/$YGG_TELEMETRY_HASH"
-  if [[ -e "$live" ]]; then
-    rm -rf "$telemetry_dir"
-  else
-    mv "$telemetry_dir" "$live"
-  fi
-  telemetry_dir=$live
-  export YGG_TELEMETRY_DIR="$telemetry_dir"
+  local part upper hash_var live
+  for part in "${telemetry_parts[@]}"; do
+    upper=${part^^}
+    hash_var="YGG_TELEMETRY_${upper}_HASH"
+    live="$secrets/telemetry/$part-${!hash_var}"
+    if [[ -e "$live" ]]; then
+      rm -rf "${telemetry_dir:?}/$part"
+    else
+      mv "$telemetry_dir/$part" "$live"
+    fi
+    telemetry_part_path[$part]=$live
+  done
+  rm -rf "$telemetry_dir"
+  use_telemetry_config
 }
 
-# `up`, once Compose has succeeded: the trees no container mounts any more, and the renders an
-# earlier run left behind.
+# `up`, once Compose has succeeded: the parts no container mounts any more (the whole trees of 0.15.0
+# among them), and the renders an earlier run left behind.
 prune_telemetry_trees() {
   [[ -z "$last_good" ]] || return 0
-  local entry
+  local entry part keep
   for entry in "$secrets/telemetry"/* "$secrets/telemetry"/.[!.]*; do
-    [[ -e "$entry" && "$entry" != "$telemetry_dir" ]] && rm -rf "$entry"
+    [[ -e "$entry" ]] || continue
+    keep=""
+    for part in "${telemetry_parts[@]}"; do
+      [[ "$entry" == "${telemetry_part_path[$part]}" ]] && keep=1
+    done
+    [[ -n "$keep" ]] || rm -rf "$entry"
   done
   return 0
 }
@@ -492,11 +521,17 @@ bring_up() {
   if [[ -n "$from_store" ]]; then
     install -d -m 700 "$secrets/last-good"
     install -m 600 "$env_file" "$acme_file" "$traefik_file" "$secrets/last-good/"
-    # A copy of the tree in use, replaced only when it differs: a `--last-good` run mounts that copy,
-    # and an identical one is left under it.
-    if ! diff -r "$telemetry_dir" "$secrets/last-good/telemetry" >/dev/null 2>&1; then
-      rm -rf "$secrets/last-good/.telemetry.new" "$secrets/last-good/.telemetry.old"
-      cp -a "$telemetry_dir" "$secrets/last-good/.telemetry.new"
+    # A copy of the parts in use, as one tree, replaced only when it differs: a `--last-good` run
+    # mounts that copy, and an identical one is left under it.
+    local part
+    rm -rf "$secrets/last-good/.telemetry.new" "$secrets/last-good/.telemetry.old"
+    mkdir "$secrets/last-good/.telemetry.new"
+    for part in "${telemetry_parts[@]}"; do
+      cp -a "${telemetry_part_path[$part]}" "$secrets/last-good/.telemetry.new/$part"
+    done
+    if diff -r "$secrets/last-good/.telemetry.new" "$secrets/last-good/telemetry" >/dev/null 2>&1; then
+      rm -rf "$secrets/last-good/.telemetry.new"
+    else
       [[ ! -e "$secrets/last-good/telemetry" ]] || mv "$secrets/last-good/telemetry" "$secrets/last-good/.telemetry.old"
       mv "$secrets/last-good/.telemetry.new" "$secrets/last-good/telemetry"
       rm -rf "$secrets/last-good/.telemetry.old"

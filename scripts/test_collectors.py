@@ -77,7 +77,7 @@ class CollectorServiceTests(unittest.TestCase):
         service = self.services["node-exporter"]
         for volume in ("/proc:/host/proc:ro", "/proc/1/net:/host/proc/net:ro", "/sys:/host/sys:ro",
                        "/:/host/root:ro,rslave",
-                       "${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/textfile:/textfile:ro"):
+                       "${YGG_TELEMETRY_TEXTFILE_DIR:?run through scripts/platform.sh}:/textfile:ro"):
             self.assertIn(volume, service["volumes"])
         for flag in ("--path.procfs=/host/proc", "--path.sysfs=/host/sys", "--path.rootfs=/host/root",
                      "--no-collector.netdev.netlink", "--collector.textfile.directory=/textfile"):
@@ -113,7 +113,7 @@ class CollectorServiceTests(unittest.TestCase):
 
     def test_given_prometheus_when_read_then_it_mounts_the_telemetry_files_and_reaches_docker_through_its_proxy(self):
         service = self.services["prometheus"]
-        self.assertIn("${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/prometheus:/etc/prometheus/telemetry:ro",
+        self.assertIn("${YGG_TELEMETRY_PROMETHEUS_DIR:?run through scripts/platform.sh}:/etc/prometheus/telemetry:ro",
                       service["volumes"])
         self.assertIn("prometheus-docker", service["networks"])
         self.assertTrue(self.compose["networks"]["prometheus-docker"]["internal"])

@@ -36,7 +36,7 @@ name: yggdrasil
 # interpolates the whole file whatever the active profiles are: an agent-only host would otherwise have to
 # define the controller's GitHub App settings. scripts/platform.sh checks them per profile instead.
 # DOCKER_SOCKET, PROMETHEUS_CONFIG_FILE, YGG_TRAEFIK_CONFIG_FILE, YGG_TRAEFIK_CONFIG_HASH,
-# YGG_TELEMETRY_DIR, YGG_TELEMETRY_HASH, YGG_TELEMETRY_ROUTE, YGG_JENKINS_CREDENTIALS_FILE,
+# YGG_TELEMETRY_{GRAFANA,PROMETHEUS,TEXTFILE}_{DIR,HASH}, YGG_TELEMETRY_ROUTE, YGG_JENKINS_CREDENTIALS_FILE,
 # YGG_JENKINS_CREDENTIALS_HASH and YGG_JENKINS_CONFIG_HASH are exported by scripts/platform.sh, not set in
 # the env file.
 
@@ -222,7 +222,7 @@ services:
       # platform's own targets written out.
       - ./prometheus/${PROMETHEUS_CONFIG_FILE:-prometheus.yml}:/etc/prometheus/prometheus.yml:ro
       # What scripts/platform.sh renders from the telemetry settings: the URLs the watchdog job probes.
-      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/prometheus:/etc/prometheus/telemetry:ro
+      - ${YGG_TELEMETRY_PROMETHEUS_DIR:?run through scripts/platform.sh}:/etc/prometheus/telemetry:ro
       - prometheus:/prometheus
     # Published only through the telemetry route below (when it is on, read-only paths and basic auth);
     # otherwise only Grafana reads it, over the telemetry network.
@@ -235,7 +235,7 @@ services:
       # The tree's hash (scripts/platform.sh). The tree's directory is named by its content, so a change moves
       # the mount's source path, which alone recreates the container; this label states why, and keeps
       # the recreate certain. Grafana and node-exporter carry it too.
-      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
+      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_PROMETHEUS_HASH:?run through scripts/platform.sh}
       # The read API for the other server's Grafana, at telemetry.DOMAIN, on only where TELEMETRY_USERS is
       # set (scripts/platform.sh exports YGG_TELEMETRY_ROUTE). Loki is routed at the same host name;
       # only the paths a Grafana data source uses get through, so no write, delete, reload or UI does. A $
@@ -286,12 +286,12 @@ services:
       - /proc/1/net:/host/proc/net:ro
       - /sys:/host/sys:ro
       - /:/host/root:ro,rslave
-      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/textfile:/textfile:ro
+      - ${YGG_TELEMETRY_TEXTFILE_DIR:?run through scripts/platform.sh}:/textfile:ro
     networks:
       - telemetry
     labels:
       # See Prometheus: the hash is what recreates the container when the tree is swapped.
-      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
+      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_TEXTFILE_HASH:?run through scripts/platform.sh}
 
   cadvisor:
     # CPU and memory per container and per user. It reads the cgroups, not the Docker socket: under
@@ -408,8 +408,8 @@ services:
     volumes:
       # Data sources, dashboards' provider, alert rules and Telegram, and the dashboards themselves:
       # all rendered by scripts/platform.sh (scripts/telemetry_config.py) from the platform's settings.
-      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ${YGG_TELEMETRY_DIR:?run through scripts/platform.sh}/grafana/dashboards:/etc/grafana/dashboards:ro
+      - ${YGG_TELEMETRY_GRAFANA_DIR:?run through scripts/platform.sh}/provisioning:/etc/grafana/provisioning:ro
+      - ${YGG_TELEMETRY_GRAFANA_DIR:?run through scripts/platform.sh}/dashboards:/etc/grafana/dashboards:ro
       - grafana:/var/lib/grafana
     networks:
       - edge
@@ -419,7 +419,7 @@ services:
       - loki
     labels:
       # See Prometheus: the hash is what recreates the container when the tree is swapped.
-      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
+      yggdrasil.telemetry-hash: ${YGG_TELEMETRY_GRAFANA_HASH:?run through scripts/platform.sh}
       traefik.enable: "true"
       traefik.http.routers.grafana.rule: Host(`grafana${PLATFORM_HOST_SUFFIX:-}.${DOMAIN}`)
       traefik.http.routers.grafana.entrypoints: websecure
