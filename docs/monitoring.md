@@ -1,7 +1,7 @@
 # Monitoring: dashboards and alerts
 
 Each server runs its own Prometheus, Loki, Alloy and Grafana ([hosts.md](hosts.md)). On top of them the platform
-provisions, from git, four Grafana dashboards, the alert rules and an optional Telegram contact point. One Grafana
+provisions, from git, eight Grafana dashboards, the alert rules and an optional Telegram contact point. One Grafana
 (the DevOps Server's, `grafana-dev.<DOMAIN>`) can read both servers, so one browser tab answers: is a server running
 hot, are the applications failing, what do the logs say, and is anything firing.
 
@@ -24,8 +24,9 @@ Design and decisions: [the design](superpowers/specs/2026-12-08-monitoring-dashb
 
 They are in the Grafana folder `yggdrasil`, provisioned and read-only: change a file under
 [platform/grafana/dashboards/](../platform/grafana/dashboards) and `platform.sh up`, not the UI. Each refreshes every
-minute and links to the others, carrying the server, environment and application along. The Overview is Grafana's
-home page.
+minute. The four original dashboards (Overview, Servers, Application errors, Logs) link to each other, carrying the
+server, environment and application along; the four added later link back to some of them (see the table), and none
+of the original four links to them. The Overview is Grafana's home page.
 
 | Dashboard | Shows |
 |---|---|
@@ -33,11 +34,26 @@ home page.
 | **Servers** | One row per selected server: CPU by mode, memory, disk space per filesystem, disk I/O, network, load and pressure; CPU and memory by user and by container (top 10, as graphs and as tables) |
 | **Application errors** | One server at a time, with filters for environment and application: request rate, 5xx rate and ratio, status, error log lines per stack, the applications' own API metrics (request rate by status class, p95 latency, the routes with most 5xx) and the error lines |
 | **Logs** | One server, with filters for environment, application, level and a free-text search: the matching lines and their volume by level |
+| **ASP.NET Core** | One server, with filters for environment and application: the .NET request metrics every API exports: request duration (percentiles), error rate (4xx and 5xx), current connections and requests, total requests, total unhandled exceptions, the share of requests secured (HTTPS) and the HTTP protocol, and the top 10 requested and top 10 exception endpoints. Links to Overview and Servers. Vendored, see below |
+| **ASP.NET Core endpoint** | The same metrics for one route and method (duration, error rate, unhandled exceptions, status codes, secured share, protocol), across the selected environments and applications (both multi-select). Links to Overview, Servers and ASP.NET Core. Vendored, see below |
+| **Traefik** | One server: the proxy's requests, status codes, latency, entry points, services and open connections. Links to Overview and Servers. Vendored, see below |
+| **Jenkins** | One server, in rows: Now (up, uptime, version, nodes, plugins, executors, queue), Builds (failing and unstable job counts, every job's last result with failing jobs first and multibranch names decoded, builds and success ratio over time), Queue and timings, Nodes, JVM. Links to Overview, Application errors and Logs. Original to yggdrasil |
 
 The **server** selector lists the servers by name (`TELEMETRY_LOCAL_NAME`, `TELEMETRY_REMOTE_NAME`). Overview and
 Servers take several at once and repeat their rows, so both servers sit side by side; Application errors and Logs
 show one at a time (a link from the Overview carrying both opens the first). With no remote settings the selector has
 only this server and everything works.
+
+### Vendored dashboards
+
+The two ASP.NET Core dashboards come from [microsoft/aspire-samples](https://github.com/microsoft/aspire-samples) and
+the Traefik dashboard from [traefik/traefik](https://github.com/traefik/traefik), all under the MIT licence. They keep
+their upstream panels and `schemaVersion` (Grafana migrates them on load). What changed: their data sources follow the
+`server` selector (one server at a time), they have new `yggdrasil-` uids, ASP.NET Core's job and instance pickers
+became environment and application (every API is scraped under the one job `catalog`), and a dead self-link was
+dropped. The commits, links, licences and the full list of changes are in
+[THIRD-PARTY-NOTICES.md](../platform/grafana/dashboards/THIRD-PARTY-NOTICES.md). The Jenkins dashboard is not
+vendored; each point of its success ratio is the share of builds that succeeded in that graph interval (`$__rate_interval`), not over the whole time range.
 
 ### Error levels
 
@@ -200,16 +216,24 @@ Server is the viewer (`devops`) and the Application Server is watched (`apps`).
    ([hosts.md](hosts.md#the-origin-lock)) is the owner's decision.
 4. **Send a test notification**: Alerting, Contact points, `telegram`, Test. A message must arrive in the chat.
 
-`platform.sh up` renders the provisioning into `<secrets>/telemetry/<hash>`, a tree named by its content, and
-recreates Grafana, Prometheus and node-exporter when it changes; older trees are removed after a successful `up`.
-`up --last-good` reads `<secrets>/last-good/telemetry` ([variables.md](variables.md)).
+`platform.sh up` renders the provisioning into parts, each a directory named by its content:
+`<secrets>/telemetry/grafana-<hash>`, `prometheus-<hash>` and `textfile-<hash>`. A service is recreated only when its
+own part changes, so a Grafana-only change (a dashboard, a threshold, a server name, Telegram) recreates only
+Grafana. Older parts are removed after a successful `up`. `up --last-good` reads `<secrets>/last-good/telemetry`
+([variables.md](variables.md)). Grafana keeps a dashboard that a later render no longer has (the provider has
+`disableDeletion`): a dashboard removed from the repository stays in Grafana, so delete it by hand. After
+`up --last-good` from an older copy, the next normal `up` provisions the current dashboards again.
 
 ## Upgrading
 
+- **From 0.15.0: delete the dashboards you imported by hand** (ASP.NET Core 19924, Traefik 17346, Jenkins 9964) once
+  the shipped ones appear in the folder `yggdrasil`. They are not provisioned, so Grafana keeps them otherwise. The
+  first `platform.sh up` also recreates Grafana, Prometheus and node-exporter once, because their mounts move to the
+  parts' paths; later `up`s recreate only what changed.
 - **Data sources were renamed.** The provisioned data sources are now `Prometheus (local)` and `Loki (local)` (uids
   `prometheus-local` and `loki-local`; `... (remote)` on a viewer). The old `Prometheus` and `Loki` (uids `prometheus`
-  and `loki`) are deleted by the first `platform.sh up`, so a dashboard imported earlier from grafana.com (setup.md's
-  19924, 17346 and 9964) shows "data source not found": import it again and choose `Prometheus (local)`.
+  and `loki`) are deleted by the first `platform.sh up`, so a dashboard imported earlier from grafana.com shows
+  "data source not found". The shipped dashboards replace those imports (see above).
 - **`platform.sh <command> --last-good` needs a saved tree.** Run one `platform.sh up` from the store after upgrading,
   so a telemetry tree is saved with the last good settings; until then `--last-good` stops with an error.
 

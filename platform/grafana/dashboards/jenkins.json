@@ -1,0 +1,1924 @@
+{
+  "id": null,
+  "uid": "yggdrasil-jenkins",
+  "title": "Jenkins",
+  "tags": [
+    "yggdrasil"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "links": [
+    {
+      "title": "Overview",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-overview/overview?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Application errors",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-errors/errors?${server:queryparam}&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    },
+    {
+      "title": "Logs",
+      "type": "link",
+      "icon": "apps",
+      "url": "/d/yggdrasil-logs/logs?${server:queryparam}&var-service=jenkins&${__url_time_range}",
+      "keepTime": false,
+      "includeVars": false,
+      "asDropdown": false,
+      "targetBlank": false
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "server",
+        "label": "Server",
+        "type": "custom",
+        "query": "",
+        "options": [],
+        "current": {},
+        "multi": false,
+        "includeAll": false,
+        "hide": 0,
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Now",
+      "collapsed": false,
+      "panels": [],
+      "id": 2,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Jenkins up",
+      "description": "Whether Jenkins reports itself ready to receive requests.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "default_jenkins_up{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Up",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Uptime",
+      "description": "Time since Jenkins started.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "default_jenkins_uptime{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Version",
+      "description": "The Jenkins version.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "default_jenkins_version_info{app=\"jenkins\"}",
+          "legendFormat": "{{version}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "name",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Nodes online",
+      "description": "Nodes connected to Jenkins.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum(default_jenkins_nodes_online{app=\"jenkins\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Plugins failed",
+      "description": "Plugins that failed to load.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_plugins_failed{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Plugins with updates",
+      "description": "Plugins with a newer version available.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_plugins_withUpdate{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 8,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Executors busy",
+      "description": "Executors running a build, every node counted once.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_executor_in_use_value{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Executors idle",
+      "description": "Executors waiting for a build, every node counted once.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_executor_free_value{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Executors online",
+      "description": "Busy plus idle: every executor of every online node, counted once.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_executor_count_value{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 11,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Queue length",
+      "description": "Items waiting in the build queue.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_queue_size_value{app=\"jenkins\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 5
+              },
+              {
+                "color": "red",
+                "value": 15
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 12,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 5
+      }
+    },
+    {
+      "type": "row",
+      "title": "Builds",
+      "collapsed": false,
+      "panels": [],
+      "id": 13,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Jobs failing",
+      "description": "Jobs whose last build failed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 2)) or (0 * count(default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 14,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 10
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Jobs unstable",
+      "description": "Jobs whose last build was unstable.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 1)) or (0 * count(default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 15,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 10
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Builds and successes",
+      "description": "Builds finished and builds that succeeded in each interval, over every job.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(default_jenkins_builds_total_build_count_total{app=\"jenkins\"}[$__rate_interval]))",
+          "legendFormat": "builds",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(default_jenkins_builds_success_build_count_total{app=\"jenkins\"}[$__rate_interval]))",
+          "legendFormat": "successful",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 16,
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 10
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Success ratio",
+      "description": "The share of builds that succeeded in each window, over every job: per window, not overall. Each job's counters start at 1 on its first build and reset when Jenkins restarts, so a window around either is not exact. No line when nothing was built.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(default_jenkins_builds_success_build_count_total{app=\"jenkins\"}[$__rate_interval])) / sum(increase(default_jenkins_builds_total_build_count_total{app=\"jenkins\"}[$__rate_interval]))",
+          "legendFormat": "success ratio",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 17,
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 10
+      }
+    },
+    {
+      "type": "table",
+      "title": "Jobs by last result, failing first",
+      "description": "One row per job as Jenkins reports it. A multibranch job is one row per branch, tag or pull request, shown as repository/branch: an encoded slash (%2F, up to two) is decoded and an @ is shown spaced. Failures first, then unstable, then aborted, then the rest; the most recently started first within each.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\")",
+          "legendFormat": "",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_duration_milliseconds{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\")",
+          "legendFormat": "",
+          "refId": "B",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_start_time_milliseconds{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\")",
+          "legendFormat": "",
+          "refId": "C",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(((3 * (label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\") == bool 2) + 2 * (label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\") == bool 1) + (label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\") == bool 4)) * 10000000000000) + on(jenkins_job) label_replace(label_replace(label_replace(max by (jenkins_job) (default_jenkins_builds_last_build_start_time_milliseconds{app=\"jenkins\"}), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1/$2\", \"jenkins_job\", \"(.*)%2F(.*)\"), \"jenkins_job\", \"$1 @ $2\", \"jenkins_job\", \"(.*)@(.*)\"))",
+          "legendFormat": "",
+          "refId": "D",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "links": [],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "jenkins_job",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "field": "Value #D",
+                "desc": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true,
+              "Time 4": true,
+              "Value #D": true
+            },
+            "indexByName": {
+              "jenkins_job": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3
+            },
+            "renameByName": {
+              "jenkins_job": "Job",
+              "Value #A": "Last result",
+              "Value #B": "Duration",
+              "Value #C": "Started"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last result"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Success",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "Unstable",
+                        "color": "yellow",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "Failure",
+                        "color": "red",
+                        "index": 2
+                      },
+                      "3": {
+                        "text": "Not built",
+                        "color": "text",
+                        "index": 3
+                      },
+                      "4": {
+                        "text": "Aborted",
+                        "color": "orange",
+                        "index": 4
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Duration"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Started"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "id": 18,
+      "gridPos": {
+        "h": 14,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
+      "type": "row",
+      "title": "Queue and timings",
+      "collapsed": false,
+      "panels": [],
+      "id": 19,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Queue over time",
+      "description": "Items in the queue and where they wait.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_queue_size_value{app=\"jenkins\"}",
+          "legendFormat": "in the queue",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_queue_blocked_value{app=\"jenkins\"}",
+          "legendFormat": "blocked",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_queue_buildable_value{app=\"jenkins\"}",
+          "legendFormat": "buildable",
+          "refId": "C",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_queue_pending_value{app=\"jenkins\"}",
+          "legendFormat": "pending",
+          "refId": "D",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_queue_stuck_value{app=\"jenkins\"}",
+          "legendFormat": "stuck",
+          "refId": "E",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 20,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 29
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Time waiting, blocked and buildable (95th percentile)",
+      "description": "How long recent jobs spent in each queue state.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_job_waiting_duration{app=\"jenkins\",quantile=\"0.95\"}",
+          "legendFormat": "waiting",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_job_blocked_duration{app=\"jenkins\",quantile=\"0.95\"}",
+          "legendFormat": "blocked",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_job_buildable_duration{app=\"jenkins\",quantile=\"0.95\"}",
+          "legendFormat": "buildable",
+          "refId": "C",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 21,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 29
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Job execution time",
+      "description": "How long recent builds ran: the median and the 95th percentile.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_job_building_duration{app=\"jenkins\",quantile=\"0.5\"}",
+          "legendFormat": "median",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_job_building_duration{app=\"jenkins\",quantile=\"0.95\"}",
+          "legendFormat": "95th percentile",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 22,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      }
+    },
+    {
+      "type": "row",
+      "title": "Nodes",
+      "collapsed": false,
+      "panels": [],
+      "id": 23,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 45
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Nodes online and offline",
+      "description": "Nodes connected and disconnected.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_node_online_value{app=\"jenkins\"}",
+          "legendFormat": "online",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jenkins_node_offline_value{app=\"jenkins\"}",
+          "legendFormat": "offline",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 24,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 46
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Builds per node",
+      "description": "Builds that ran on each node in each interval.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (node) (increase(jenkins_node_builds_count{app=\"jenkins\"}[$__rate_interval]))",
+          "legendFormat": "{{node}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 25,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 46
+      }
+    },
+    {
+      "type": "row",
+      "title": "JVM",
+      "collapsed": false,
+      "panels": [],
+      "id": 26,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Heap used against max",
+      "description": "Heap in use and the most the JVM may grow it to.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jvm_memory_bytes_used{app=\"jenkins\",area=\"heap\"}",
+          "legendFormat": "used",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jvm_memory_bytes_max{app=\"jenkins\",area=\"heap\"}",
+          "legendFormat": "max",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 27,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 55
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Garbage collection time",
+      "description": "Seconds per second spent collecting garbage, by collector.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (gc) (rate(jvm_gc_collection_seconds_sum{app=\"jenkins\"}[$__rate_interval]))",
+          "legendFormat": "{{gc}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 28,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 55
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Threads",
+      "description": "Live, daemon and peak threads.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-${server}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jvm_threads_current{app=\"jenkins\"}",
+          "legendFormat": "current",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jvm_threads_daemon{app=\"jenkins\"}",
+          "legendFormat": "daemon",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-${server}"
+          },
+          "editorMode": "code",
+          "expr": "jvm_threads_peak{app=\"jenkins\"}",
+          "legendFormat": "peak",
+          "refId": "C",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "links": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 29,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 55
+      }
+    }
+  ]
+}

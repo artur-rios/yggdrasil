@@ -115,13 +115,20 @@ YGG_TRAEFIK_CONFIG_HASH=$(sha256sum "$secrets/traefik.yml" | cut -d' ' -f1)
 export YGG_TRAEFIK_CONFIG_HASH
 GITHUB_OWNER=$(python3 scripts/catalog.py owner)
 export GITHUB_OWNER
-# The telemetry tree (Grafana's provisioning, the watchdog targets, users.prom) is a directory compose.yml mounts;
-# platform.sh renders it from the same settings and labels the services that mount it with its hash.
+# The telemetry parts (Grafana's provisioning and dashboards, the watchdog targets, users.prom) are directories
+# compose.yml mounts; platform.sh renders them from the same settings and labels each service that mounts one
+# with its hash.
 # shellcheck source=/dev/null
 (set -a; . "$secrets/platform.env"; python3 scripts/telemetry_config.py --out "$secrets/telemetry")
-YGG_TELEMETRY_DIR="$secrets/telemetry"
-YGG_TELEMETRY_HASH=$(cd "$YGG_TELEMETRY_DIR" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
-export YGG_TELEMETRY_DIR YGG_TELEMETRY_HASH
+telemetry_part_hash() { (cd "$secrets/telemetry/$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1); }
+YGG_TELEMETRY_GRAFANA_DIR="$secrets/telemetry/grafana"
+YGG_TELEMETRY_GRAFANA_HASH=$(telemetry_part_hash grafana)
+YGG_TELEMETRY_PROMETHEUS_DIR="$secrets/telemetry/prometheus"
+YGG_TELEMETRY_PROMETHEUS_HASH=$(telemetry_part_hash prometheus)
+YGG_TELEMETRY_TEXTFILE_DIR="$secrets/telemetry/textfile"
+YGG_TELEMETRY_TEXTFILE_HASH=$(telemetry_part_hash textfile)
+export YGG_TELEMETRY_GRAFANA_DIR YGG_TELEMETRY_GRAFANA_HASH YGG_TELEMETRY_PROMETHEUS_DIR YGG_TELEMETRY_PROMETHEUS_HASH
+export YGG_TELEMETRY_TEXTFILE_DIR YGG_TELEMETRY_TEXTFILE_HASH
 # The platform file once for each machine's profiles: the apps machine's, with its deploy agent (the env file's
 # own COMPOSE_PROFILES is just apps), and the dev machine's, which runs Forgejo and the Jenkins controller. A
 # variable in the shell wins over the env file.
