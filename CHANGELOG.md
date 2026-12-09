@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- **Jenkins' and Grafana's own metrics are no longer public.** `https://jenkins.<DOMAIN>/prometheus/` (the
+  Prometheus plugin: every job, branch, pull request, build result and timing, the agents' names and the plugin
+  updates) and `https://grafana.<DOMAIN>/metrics` (and `grafana-dev.`) answered anyone. Traefik now leaves those
+  paths out of the `jenkins` and `grafana` routers, in any case, encoding or path-parameter form, and answers `404`;
+  every other page of both is routed as before. Monitoring is unaffected: Prometheus scrapes both over the Docker
+  network, not through Traefik. `platform.sh up` on each server applies it.
+
 ## [0.15.0] - 2026-12-08
 
 ### Changed

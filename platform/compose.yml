@@ -421,7 +421,14 @@ services:
       # See Prometheus: the hash is what recreates the container when the tree is swapped.
       yggdrasil.telemetry-hash: ${YGG_TELEMETRY_HASH:?run through scripts/platform.sh}
       traefik.enable: "true"
-      traefik.http.routers.grafana.rule: Host(`grafana${PLATFORM_HOST_SUFFIX:-}.${DOMAIN}`)
+      # Everything but Grafana's own metrics (/metrics, and /metrics/plugins/<id>): Prometheus scrapes them
+      # over the telemetry network, and through Traefik they were public. Traefik matches the path after
+      # resolving dot segments and decoding %6D-style escapes, but keeps %2F and %3B encoded, so the
+      # pattern also takes any case, an encoded or backslash separator, a ;parameter before or after the
+      # name, and a .. segment (with or without parameters) anywhere before it. A request for them gets
+      # Traefik's 404. The same pattern as Jenkins'; scripts/test_metrics_routes.py has the paths it takes
+      # and the ones it keeps.
+      traefik.http.routers.grafana.rule: Host(`grafana${PLATFORM_HOST_SUFFIX:-}.${DOMAIN}`) && !PathRegexp(`(?i)(?:^(?:(?:[/\\]|%2F|%5C)\.*(?:;[^/]*|%3B[^/]*)?)*|(?:[/\\]|%2F|%5C)\.\.(?:(?:;|%3B)[^/]*)?(?:(?:[/\\]|%2F|%5C).*)?)(?:[/\\]|%2F|%5C)metrics(?:[/\\;]|%2F|%5C|%3B|$$)`)
       traefik.http.routers.grafana.entrypoints: websecure
       traefik.http.routers.grafana.middlewares: secure-headers@file
       traefik.http.services.grafana.loadbalancer.server.port: "3000"
@@ -582,7 +589,20 @@ services:
       # them recreates it at the next `up`.
       yggdrasil.jenkins-config-hash: ${YGG_JENKINS_CONFIG_HASH:-}
       traefik.enable: "true"
-      traefik.http.routers.jenkins.rule: Host(`jenkins.${DOMAIN}`)
+      # Everything but the Prometheus plugin's page (/prometheus/), which lists every job, branch, pull
+      # request, build result and agent, unauthenticated: Prometheus scrapes it over the telemetry network,
+      # never through Traefik. Not put behind Jenkins' login instead: with loggedInUsersCanDoAnything, the
+      # scrape's account would be an administrator. allowAnonymousRead is false (casc.yaml), so an anonymous
+      # request reaches the plugin only by its top-level URL: what Stapler sees, after Jetty has decoded and
+      # resolved the path, must start with the segment prometheus. Revisit this if anonymous read is ever
+      # turned on. Traefik matches the path after resolving dot segments and decoding %70-style escapes,
+      # but keeps %2F and %3B encoded, so the pattern also takes any case, an encoded or backslash
+      # separator, a ;parameter before or after the name (Jenkins answers a raw ; with 400 today: this is
+      # in case it ever stops), and a .. segment, with or without parameters, anywhere before it, which
+      # also keeps it closed without Traefik's sanitizePath. A request for it gets Traefik's 404. Other
+      # names that only start with prometheus (/prometheus-x) are not the plugin: Stapler compares a URL
+      # name whole. scripts/test_metrics_routes.py has the paths it takes and the ones it keeps.
+      traefik.http.routers.jenkins.rule: Host(`jenkins.${DOMAIN}`) && !PathRegexp(`(?i)(?:^(?:(?:[/\\]|%2F|%5C)\.*(?:;[^/]*|%3B[^/]*)?)*|(?:[/\\]|%2F|%5C)\.\.(?:(?:;|%3B)[^/]*)?(?:(?:[/\\]|%2F|%5C).*)?)(?:[/\\]|%2F|%5C)prometheus(?:[/\\;]|%2F|%5C|%3B|$$)`)
       traefik.http.routers.jenkins.entrypoints: websecure
       traefik.http.routers.jenkins.middlewares: secure-headers@file
       traefik.http.services.jenkins.loadbalancer.server.port: "8080"
