@@ -518,6 +518,12 @@ class JenkinsQueryTests(PromtoolCase):
         self.evaluate(series, jenkins_expr("Jobs failing"), [{"labels": "{}", "value": 2}])
         self.evaluate(series, jenkins_expr("Jobs unstable"), [{"labels": "{}", "value": 1}])
 
+    def test_given_no_job_failing_or_unstable_when_counted_then_both_tiles_read_zero(self):
+        result = "default_jenkins_builds_last_build_result_ordinal"
+        series = [self.build(result, "shop/main", 0), self.build(result, "site/main", 3)]
+        self.evaluate(series, jenkins_expr("Jobs failing"), [{"labels": "{}", "value": 0}])
+        self.evaluate(series, jenkins_expr("Jobs unstable"), [{"labels": "{}", "value": 0}])
+
     def test_given_the_success_ratio_when_read_then_its_description_says_it_is_per_window(self):
         panel = next(p for p in every_panel(load("jenkins")) if p["title"] == "Success ratio")
         self.assertIn("per window", panel["description"])

@@ -788,7 +788,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 2))",
+          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 2)) or (0 * count(default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": true,
@@ -856,7 +856,7 @@
             "uid": "prometheus-${server}"
           },
           "editorMode": "code",
-          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 1))",
+          "expr": "count(max by (jenkins_job) (default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"} == 1)) or (0 * count(default_jenkins_builds_last_build_result_ordinal{app=\"jenkins\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": true,
