@@ -3,6 +3,7 @@
 
     python3 scripts/pipeline_config.py describe <job-id> <repo-dir>
     python3 scripts/pipeline_config.py plan <job-id> <repo-dir> --statuses <file> --changed <file|-> --branch <name>
+                                            [--library <version>] [--tested <file>]
                                             [--deploying] [--release] [--syncing]
 
 describe prints one JSON document on stdout, {"entry", "config", "errors", "warnings", "repositoryChecks",
@@ -28,12 +29,15 @@ another entry's, and that job leaves them alone (no run, no status). Only the re
 syncs (catalog.repository_entries: the first), so the `sync` section is judged for that job alone.
 
 plan prints a JSON list, one entry per check the job needs (needed_checks): name, action (run, reuse or
-skip), reason, image, run, docker, credentials, junit and archive. --statuses is `forge.sh get-statuses`
-output, --changed lists the changed files one per line ("-": unknown, every check runs), --deploying says
-the build deploys afterwards (deploy.inputs are needed too), --release that it is a release pull request
-of the job that releases (every entry's checks are needed: it deploys production before it merges),
---syncing that the build syncs afterwards (sync.inputs are needed too; only the job that syncs). The
-flags come last, in any order. See plan_checks(); exit 1 when the file is invalid.
+skip), reason, image, run, docker, credentials, junit, archive and fingerprint. --statuses is `forge.sh
+get-statuses` output, --changed lists the changed files one per line ("-": unknown, every check runs),
+--library the version of the yggdrasil library the build runs (part of each fingerprint), --tested the
+statuses of the commits with the same tree as this one (each `forge.sh get-statuses` line after the commit
+and a tab; only a push to develop gives it: see plan_checks()), --deploying says the build deploys
+afterwards (deploy.inputs are needed too), --release that it is a release pull request of the job that
+releases (every entry's checks are needed: it deploys production before it merges), --syncing that the
+build syncs afterwards (sync.inputs are needed too; only the job that syncs). --library and --tested may be
+left out; the flags come last, in any order. See plan_checks(); exit 1 when the file is invalid.
 
 A repository without a yggdrasil.yml is not an error: it behaves as it did before the file existed
 (deploys only; the pipeline asks nothing else of it).
@@ -58,6 +62,7 @@ fields, all optional, and unknown keys are errors at every level:
 Reference: docs/catalog.md ("Repository pipeline file"). Needs PyYAML.
 """
 
+import hashlib
 import json
 import pathlib
 import re
@@ -84,6 +89,16 @@ SYNC_PATH = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 # A Docker image reference: [registry[:port]/]path[:tag][@digest]. No whitespace, and it cannot start
 # with '-' (it would be read as an option of `docker run`). The registry decides whether it exists.
 IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*")
+# A commit, as the git server and git name it.
+COMMIT = re.compile(r"[0-9a-f]{40}")
+# The one branch whose pushes count the passes of a commit with the same tree (plan_checks(), `tested`).
+TESTED_BRANCH = "develop"
+# The descriptions of a status that says a check ran and passed under the plan with that fingerprint, as the
+# Jenkins library posts them: run here; reused from a commit with the same tree; reused on this commit, from
+# one of the three. Whole descriptions only: a skip's reason ("skipped: no changes under <paths>") names the
+# file's globs, which could end in anything.
+PASSED = re.compile(r"(?:Passed in Jenkins(?: on [0-9a-f]{7}, the same tree)?|reused: passed in Jenkins on this commit)"
+                    r" \(plan (?P<fingerprint>[0-9a-f]{12})\)")
 
 
 class ConfigError(Exception):
@@ -513,7 +528,7 @@ def needed_checks(config, entry, deploying=False, release_checks=None, syncing=F
 
 
 def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deploying=False, release_checks=None,
-                syncing=False):
+                syncing=False, tested=None, library=""):
     """What to do with each check this job needs (needed_checks(): `entry`'s catalog checks, or
     `release_checks` on a release pull request, then the deploy inputs when `deploying`, then the sync inputs
     when `syncing`), in that order.
@@ -527,32 +542,60 @@ def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deployin
     reuse   the commit already has a `success` for the check created by `jenkins_user` (the Jenkins
             user on the git server; on GitHub the App's bot login). Anyone with write access can post
             a status, so a success by somebody else proves nothing and the check runs; a failure, an
-            error or a pending of Jenkins' own runs again (that is what a rebuild is for).
+            error or a pending of Jenkins' own runs again (that is what a rebuild is for). When that
+            success says the check passed under this very plan (PASSED, the same fingerprint), the reason
+            says so too, "reused: passed in Jenkins on this commit (plan <fingerprint>)", so a later push
+            of the same tree can count it.
     skip    the check has `paths`, the changed files are known and none matches one of them. An empty
             `paths` is no restriction, and changed None (unknown: no base to compare with) runs it. A
             change to yggdrasil.yml itself matches every check's `paths`: it may move the image or the
             command a check runs with (a Renovate image bump changes nothing else), so the check is run.
+    reuse   (of a tested tree) a push to develop (`branch` TESTED_BRANCH, and `tested` given: only the
+            Jenkins library knows a push from a pull request, and gives it on a push to develop alone), the
+            commit has no result of Jenkins' own for the check, and one of the `tested` commits -- the
+            commits with the same tree as this one, in order, each with its statuses -- has a `success` by
+            `jenkins_user` whose description says the check passed under the same fingerprint (PASSED):
+            "Passed in Jenkins on <its short hash>, the same tree (plan <fingerprint>)". A success that is a
+            skip, a reuse that does not name the plan, a pass of another plan (another image or command,
+            a renovate/* build without the credentials, another library) proves nothing here: the check runs.
     run     the rest.
 
-    `statuses` are (context, state, creator) as `forge.sh get-statuses` prints them (the last of a
-    context counts); `changed` the repository-relative paths changed by the build, or None when unknown.
-    A renovate/* branch gets no credentials at all: dependency updates come from outside and their
-    checks must never see a secret. Neither `config` nor `entry` is changed; config None (no yggdrasil.yml:
-    the repository behaves as before the file existed) gives []."""
+    Each entry's `fingerprint` (plan_fingerprint()) is what it runs with and `library`, the version of the
+    yggdrasil library that runs it: what a pass is a pass of. `statuses` are (context, state, creator[,
+    description]) as `forge.sh get-statuses` prints them (the last of a context counts); `changed` the
+    repository-relative paths changed by the build, or None when unknown. A renovate/* branch gets no
+    credentials at all: dependency updates come from outside and their checks must never see a secret.
+    Neither `config` nor `entry` is changed; config None (no yggdrasil.yml: the repository behaves as before
+    the file existed) gives []."""
     if config is None:
         return []
-    latest = {context: (state, creator) for context, state, creator in statuses}
+    latest = _latest(statuses)
+    # The commits of the same tree count on a push to develop only.
+    trees = None
+    if tested is not None and branch == TESTED_BRANCH:
+        trees = [(commit, _latest(found)) for commit, found in tested]
     no_secrets = branch.startswith("renovate/")
     planned = []
     for name in needed_checks(config, entry, deploying, release_checks, syncing):
         check = config["checks"][name]
-        state, creator = latest.get(name, (None, None))
+        state, creator, description = latest.get(name, (None, None, ""))
         paths = check.get("paths") or []
+        what = {"name": name, "image": check["image"], "run": check["run"], "docker": check.get("docker", False),
+                "credentials": {} if no_secrets else dict(check.get("credentials") or {}),
+                "junit": check.get("junit"), "archive": check.get("archive")}
+        fingerprint = plan_fingerprint(what, library)
+        own = state is not None and creator == jenkins_user
+        same_tree = None if own or trees is None else _passed_on(trees, name, jenkins_user, fingerprint)
         if state == "success" and creator == jenkins_user:
-            action, reason = "reuse", f"reused: success by {jenkins_user} on this commit"
+            action = "reuse"
+            reason = (f"reused: passed in Jenkins on this commit (plan {fingerprint})"
+                      if _passed(state, creator, description, jenkins_user) == fingerprint
+                      else f"reused: success by {jenkins_user} on this commit")
         elif (paths and changed is not None and CONFIG_FILE not in changed
               and not any(glob_match(glob, path) for glob in paths for path in changed)):
             action, reason = "skip", f"skipped: no changes under {', '.join(paths)}"
+        elif same_tree is not None:
+            action, reason = "reuse", f"Passed in Jenkins on {same_tree[:7]}, the same tree (plan {fingerprint})"
         else:
             action = "run"
             if state is None:
@@ -564,26 +607,80 @@ def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deployin
             if paths:
                 reason += ("; changed files unknown" if changed is None
                            else f"; {CONFIG_FILE} changed" if CONFIG_FILE in changed else "; changed files match")
-        planned.append({"name": name, "action": action, "reason": reason, "image": check["image"],
-                        "run": check["run"], "docker": check.get("docker", False),
-                        "credentials": {} if no_secrets else dict(check.get("credentials") or {}),
-                        "junit": check.get("junit"), "archive": check.get("archive")})
+            if trees and not own:
+                reason += "; not passed on the same tree"
+        planned.append({"name": name, "action": action, "reason": reason, **what, "fingerprint": fingerprint})
     return planned
 
 
+def plan_fingerprint(what, library=""):
+    """12 hex digits of the SHA-256 of what a planned check runs with -- its name, image, run, docker,
+    credentials (variable -> id), junit and archive -- and the version of the yggdrasil library that runs it
+    (run-check.sh, the caches). Two plans with the same fingerprint run the same check the same way; paths
+    are left out (they decide whether a check runs, not what it runs)."""
+    fields = {key: what[key] for key in ("name", "image", "run", "docker", "credentials", "junit", "archive")}
+    fields["library"] = library
+    text = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _latest(statuses):
+    """{context: (state, creator, description)}: the last status of each context."""
+    latest = {}
+    for status in statuses:
+        context, state, creator = status[:3]
+        latest[context] = (state, creator, status[3] if len(status) > 3 else "")
+    return latest
+
+
+def _passed(state, creator, description, jenkins_user):
+    """The fingerprint a status says its check passed under (PASSED), or None: only a success by
+    `jenkins_user` says anything."""
+    if state != "success" or creator != jenkins_user:
+        return None
+    match = PASSED.fullmatch(description or "")
+    return match.group("fingerprint") if match else None
+
+
+def _passed_on(trees, name, jenkins_user, fingerprint):
+    """The first commit of `trees` ([(commit, _latest())]) on which `name` passed under `fingerprint`, or None."""
+    for commit, latest in trees:
+        state, creator, description = latest.get(name, (None, None, ""))
+        if _passed(state, creator, description, jenkins_user) == fingerprint:
+            return commit
+    return None
+
+
 def read_statuses(text):
-    """`forge.sh get-statuses` output -> [(context, state, creator)]. A line with two columns (an older
-    forge.sh) has no creator, so nothing it says is ever reused; blank lines are ignored."""
+    """`forge.sh get-statuses` output -> [(context, state, creator, description)]. A line with two columns
+    (an older forge.sh) has no creator, so nothing it says is ever reused, and one with three no description;
+    blank lines are ignored. The description is the rest of the line (jq's @tsv escapes a tab in it)."""
     statuses = []
     for line in text.split("\n"):
         line = line.rstrip("\r")
         if not line:
             continue
-        columns = line.split("\t")
+        columns = line.split("\t", 3)
         if len(columns) < 2 or not columns[0] or not columns[1]:
-            raise ConfigError(f"statuses: not '<context><tab><state><tab><creator>': {line!r}")
-        statuses.append((columns[0], columns[1], columns[2] if len(columns) > 2 else ""))
+            raise ConfigError(f"statuses: not '<context><tab><state><tab><creator><tab><description>': {line!r}")
+        statuses.append((columns[0], columns[1], columns[2] if len(columns) > 2 else "",
+                         columns[3] if len(columns) > 3 else ""))
     return statuses
+
+
+def read_tested(text):
+    """--tested: one `forge.sh get-statuses` line per status, each after its commit and a tab -> [(commit,
+    statuses)], the commits in their first line's order (read_statuses() reads each one's lines)."""
+    lines = {}
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
+        if not line:
+            continue
+        commit, _, status = line.partition("\t")
+        if not COMMIT.fullmatch(commit) or status.count("\t") < 2:
+            raise ConfigError(f"tested: not '<commit><tab><context><tab><state><tab><creator>...': {line!r}")
+        lines.setdefault(commit, []).append(status)
+    return [(commit, read_statuses("\n".join(found))) for commit, found in lines.items()]
 
 
 def _read(path, what):
@@ -620,6 +717,9 @@ def describe(catalog, job_id, repo_dir):
 
 
 PLAN_OPTIONS = ("--statuses", "--changed", "--branch")
+# plan's options that may be left out: --library, the yggdrasil library's version (part of every fingerprint);
+# --tested, the statuses of the commits with the same tree (a push to develop).
+PLAN_OPTIONAL = ("--library", "--tested")
 # plan's flags, after the options: --deploying, the build deploys afterwards, so the checks deploy.inputs
 # names are needed too; --release, a release pull request of the job that releases, so every check main
 # requires of the repository is (it deploys production before it merges); --syncing, the build syncs afterwards,
@@ -628,12 +728,13 @@ PLAN_FLAGS = ("--deploying", "--release", "--syncing")
 
 
 def plan(catalog, job_id, repo_dir, statuses_file, changed_file, branch, deploying=False, release=False,
-         syncing=False):
+         syncing=False, library="", tested_file=None):
     """The list `plan` prints: plan_checks() for the job's file, with the catalog's Jenkins user. A file
     that is invalid, or breaks the catalog's rules, is a ConfigError naming every problem, and so is
     `release` for a job that does not release. `syncing` is the build's wish (a push to main): it adds the sync
     inputs only for the job that syncs (describe's `syncs`), and nothing for any other, or for a file without
-    a sync section. `changed_file` lists one path per line, or is "-" when the changes are unknown."""
+    a sync section. `changed_file` lists one path per line, or is "-" when the changes are unknown;
+    `tested_file`, when given, holds the statuses of the commits with the same tree (read_tested())."""
     document = describe(catalog, job_id, repo_dir)
     if document["errors"]:
         raise ConfigError(document["errors"])
@@ -646,9 +747,11 @@ def plan(catalog, job_id, repo_dir, statuses_file, changed_file, branch, deployi
     if changed_file != "-":
         lines = (line.rstrip("\r") for line in _read(changed_file, "changed files").split("\n"))
         changed = [line for line in lines if line]
+    tested = None if tested_file is None else read_tested(_read(tested_file, "tested statuses"))
     return plan_checks(document["config"], document["entry"], statuses, changed, branch,
                        cat.forge(catalog)["jenkinsUser"], deploying,
-                       document["repositoryChecks"] if release else None, syncing and document["syncs"])
+                       document["repositoryChecks"] if release else None, syncing and document["syncs"],
+                       tested, library)
 
 
 def _command(argv):
@@ -662,12 +765,13 @@ def _command(argv):
         flags.append(words.pop())
     if len(flags) != len(set(flags)):
         return None
-    if len(words) == 3 + 2 * len(PLAN_OPTIONS) and words[0] == "plan" \
-            and sorted(words[3::2]) == sorted(PLAN_OPTIONS):
-        options = dict(zip(words[3::2], words[4::2]))
+    names = words[3::2]
+    if len(words) >= 3 and len(words) % 2 == 1 and words[0] == "plan" and len(names) == len(set(names)) \
+            and set(PLAN_OPTIONS) <= set(names) <= set(PLAN_OPTIONS + PLAN_OPTIONAL):
+        options = dict(zip(names, words[4::2]))
         return lambda catalog: plan(catalog, words[1], words[2], options["--statuses"], options["--changed"],
                                     options["--branch"], "--deploying" in flags, "--release" in flags,
-                                    "--syncing" in flags)
+                                    "--syncing" in flags, options.get("--library", ""), options.get("--tested"))
     return None
 
 

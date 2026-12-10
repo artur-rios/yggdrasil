@@ -204,7 +204,7 @@ class ForgeGitHubTests(ForgeTestCase):
                                       self.listed("test", "success")]))
         result = self.forge("get-statuses", "app", "abc123")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "test\tfailure\tjenkins\nbranch-policy\tsuccess\tjenkins\n")
+        self.assertEqual(result.stdout, "test\tfailure\tjenkins\tx\nbranch-policy\tsuccess\tjenkins\tx\n")
         self.assertTrue(self.request("statuses").strip().endswith(
             "https://api.example/repos/someone/app/commits/abc123/statuses?per_page=100&page=1"),
             self.request("statuses"))
@@ -218,20 +218,32 @@ class ForgeGitHubTests(ForgeTestCase):
         result = self.forge("get-statuses", "app", "abc123")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([line.split("\t") for line in result.stdout.splitlines()],
-                         [["test", "success", "my-app[bot]"], ["lint", "success", "someone"]])
+                         [["test", "success", "my-app[bot]", "x"], ["lint", "success", "someone", "x"]])
+
+    def test_given_github_statuses_when_read_then_the_description_is_the_fourth_column_on_one_line(self):
+        # A pass names the plan it ran in its description: the pipeline reads it there. A tab or a newline in
+        # somebody's description stays inside its column (jq's @tsv escapes them), and none is an empty column.
+        self.respond("statuses", (0, [dict(self.listed("test", "success"), description="Passed in Jenkins (plan 0123456789ab)"),
+                                      dict(self.listed("lint", "success"), description="a\tb\nc"),
+                                      dict(self.listed("docs", "success"), description=None)]))
+        result = self.forge("get-statuses", "app", "abc123")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([line.split("\t") for line in result.stdout.splitlines()],
+                         [["test", "success", "jenkins", "Passed in Jenkins (plan 0123456789ab)"],
+                          ["lint", "success", "jenkins", "a\\tb\\nc"], ["docs", "success", "jenkins", ""]])
 
     def test_given_github_a_context_set_by_two_users_when_read_then_the_latest_ones_creator_is_printed(self):
         # Somebody else posted "test" after Jenkins did: the creator column must be theirs, not Jenkins'.
         self.respond("statuses", (0, [self.listed("test", "success", "mallory"),
                                       self.listed("test", "success", "jenkins")]))
         result = self.forge("get-statuses", "app", "abc123")
-        self.assertEqual(result.stdout, "test\tsuccess\tmallory\n")
+        self.assertEqual(result.stdout, "test\tsuccess\tmallory\tx\n")
 
     def test_given_github_a_status_without_a_creator_when_read_then_the_third_column_is_empty(self):
-        # A deleted user's statuses have "creator": null; the line must keep its three columns.
+        # A deleted user's statuses have "creator": null; the line must keep its four columns.
         self.respond("statuses", (0, [self.listed("test", "success", None)]))
         result = self.forge("get-statuses", "app", "abc123")
-        self.assertEqual((result.returncode, result.stdout), (0, "test\tsuccess\t\n"), result.stderr)
+        self.assertEqual((result.returncode, result.stdout), (0, "test\tsuccess\t\tx\n"), result.stderr)
 
     def test_given_a_commit_without_statuses_when_reading_them_on_github_then_nothing_is_printed(self):
         self.respond("statuses", (0, []))
@@ -248,7 +260,7 @@ class ForgeGitHubTests(ForgeTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
         self.assertEqual(len(lines), 101)
-        self.assertEqual(lines[99:], ["test\tfailure\tjenkins", "lint\tsuccess\tsomeone"])
+        self.assertEqual(lines[99:], ["test\tfailure\tjenkins\tx", "lint\tsuccess\tsomeone\tx"])
         self.assertTrue(self.request("statuses", 2).strip().endswith("/commits/abc123/statuses?per_page=100&page=2"))
         self.assertFalse((self.state / "statuses.request.3").exists(), "a page that is not full is the last")
 
@@ -716,7 +728,7 @@ class ForgeForgejoTests(ForgeTestCase):
             {"context": "test", "status": "failure", "creator": {"login": "jenkins"}}]}))
         result = self.forge("get-statuses", "app", "abc123")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "branch-policy\tsuccess\tjenkins\ntest\tfailure\tjenkins\n")
+        self.assertEqual(result.stdout, "branch-policy\tsuccess\tjenkins\t\ntest\tfailure\tjenkins\t\n")
         request = self.request("status")
         self.assertTrue(request.strip().endswith(
             "https://api.example/repos/someone/app/commits/abc123/status?limit=50&page=1"), request)
@@ -729,12 +741,23 @@ class ForgeForgejoTests(ForgeTestCase):
         result = self.forge("get-statuses", "app", "abc123")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([line.split("\t") for line in result.stdout.splitlines()],
-                         [["test", "success", "jenkins"], ["lint", "failure", "someone"]])
+                         [["test", "success", "jenkins", ""], ["lint", "failure", "someone", ""]])
+
+    def test_given_forgejo_statuses_when_read_then_the_description_is_the_fourth_column_on_one_line(self):
+        self.respond("status", (0, {"statuses": [
+            {"context": "test", "status": "success", "creator": {"login": "jenkins"},
+             "description": "Passed in Jenkins on abcdef1, the same tree (plan 0123456789ab)"},
+            {"context": "lint", "status": "success", "creator": {"login": "jenkins"}, "description": "a\tb\nc"}]}))
+        result = self.forge("get-statuses", "app", "abc123")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([line.split("\t") for line in result.stdout.splitlines()],
+                         [["test", "success", "jenkins", "Passed in Jenkins on abcdef1, the same tree (plan 0123456789ab)"],
+                          ["lint", "success", "jenkins", "a\\tb\\nc"]])
 
     def test_given_forgejo_a_status_without_a_creator_when_read_then_the_third_column_is_empty(self):
         self.respond("status", (0, {"statuses": [{"context": "test", "status": "success"}]}))
         result = self.forge("get-statuses", "app", "abc123")
-        self.assertEqual((result.returncode, result.stdout), (0, "test\tsuccess\t\n"), result.stderr)
+        self.assertEqual((result.returncode, result.stdout), (0, "test\tsuccess\t\t\n"), result.stderr)
 
     def test_given_a_commit_without_statuses_when_reading_them_on_forgejo_then_nothing_is_printed(self):
         # What Forgejo 16 answers for a commit nobody posted a status on.
@@ -751,7 +774,7 @@ class ForgeForgejoTests(ForgeTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
         self.assertEqual(len(lines), 51)
-        self.assertEqual(lines[-1], "test\tfailure\tjenkins")
+        self.assertEqual(lines[-1], "test\tfailure\tjenkins\t")
         self.assertTrue(self.request("status", 2).strip().endswith("/commits/abc123/status?limit=50&page=2"))
         self.assertFalse((self.state / "status.request.3").exists())
 
