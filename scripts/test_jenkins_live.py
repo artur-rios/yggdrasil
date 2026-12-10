@@ -1260,13 +1260,14 @@ class JenkinsLiveTests(ForgejoClient, unittest.TestCase):
 
         second = self.rebuild(APP, f"PR-{number}")
         self.assertEqual(second.result, "SUCCESS", second.console[-4000:])
-        self.assertIn(f"Check unit: reuse (reused: success by {JENKINS} on this commit)", second.console)
+        # The first build's pass named its plan, and the rebuild's plan is the same: the reuse keeps naming it.
+        self.assertRegex(second.console, r"Check unit: reuse \(reused: passed in Jenkins on this commit \(plan [0-9a-f]{12}\)\)")
         self.assertNotIn(UNIT_RAN, second.console)
         statuses = self.statuses(APP, sha)
         # The branch policy is never reused: it ran again.
         self.assertEqual([s[1] for s in statuses if s[0] == "branch-policy"], ["pending", "success"] * 2)
         self.assertEqual([s[1] for s in statuses if s[0] == "unit"], ["pending", "success", "success"])
-        self.assertEqual(self.latest_statuses(APP, sha)["unit"][3], f"reused: success by {JENKINS} on this commit")
+        self.assertRegex(self.latest_statuses(APP, sha)["unit"][3], r"^reused: passed in Jenkins on this commit \(plan [0-9a-f]{12}\)$")
 
     def test_given_a_check_with_paths_and_no_change_under_them_when_built_then_it_is_skipped(self):
         # shop-web's yggdrasil.yml (on develop since setUpClass) gives unit the paths src/**: a pull request
@@ -1398,8 +1399,15 @@ class JenkinsLiveTests(ForgejoClient, unittest.TestCase):
 
         sha = self.land_on_develop(WEB, "app", {"src/app.py": "print('hi')\n"})
         code = self.wait_for_build(WEB, "develop", after=docs.number)
-        self.assertIn("Check unit: run (no earlier result; changed files match)", code.console)
-        self.assertIn("WEB-UNIT-42-RAN", code.console)
+        # The merge has the tree of the pull request's head, whose own build may or may not have passed unit by the
+        # time develop plans: either it runs, or that pass is reused (never both, never a skip).
+        ran = "Check unit: run (no earlier result; changed files match; not passed on the same tree)" in code.console
+        if ran:
+            self.assertIn("WEB-UNIT-42-RAN", code.console)
+        else:
+            self.assertRegex(code.console, r"Check unit: reuse \(Passed in Jenkins on [0-9a-f]{7}, the same tree "
+                                           r"\(plan [0-9a-f]{12}\)\)")
+            self.assertNotIn("WEB-UNIT-42-RAN", code.console)
         self.assertEqual(self.latest_statuses(WEB, sha)["unit"][1:3], ("success", JENKINS))
 
     def test_given_develop_moving_on_during_a_build_when_it_deploys_then_only_the_checked_commit_is_deployed(self):

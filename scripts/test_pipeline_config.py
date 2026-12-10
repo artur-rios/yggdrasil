@@ -897,10 +897,11 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(planned["unit"], {
             "name": "unit", "action": "run", "reason": planned["unit"]["reason"], "image": "dotnet:10",
             "run": "ci/test.sh", "docker": True, "credentials": {"NUGET_KEY": "nuget-key"},
-            "junit": "**/TestResults/*.xml", "archive": "out/**"})
+            "junit": "**/TestResults/*.xml", "archive": "out/**", "fingerprint": planned["unit"]["fingerprint"]})
         self.assertEqual(planned["lint"], {
             "name": "lint", "action": "run", "reason": planned["lint"]["reason"], "image": "node:22",
-            "run": "npm run lint", "docker": False, "credentials": {}, "junit": None, "archive": None})
+            "run": "npm run lint", "docker": False, "credentials": {}, "junit": None, "archive": None,
+            "fingerprint": planned["lint"]["fingerprint"]})
         self.assertEqual(list(planned), ["unit", "lint"], "the file's order")
 
     def test_given_the_input_when_planned_then_it_is_not_changed(self):
@@ -919,6 +920,182 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(planned["lint"]["action"], "reuse")
         planned = plan(statuses=[("lint", "success", "jenkins"), ("lint", "failure", "jenkins")])
         self.assertEqual(planned["lint"]["action"], "run")
+
+
+PARENT = "1" * 40
+OTHER_PARENT = "2" * 40
+
+
+def tested_plan(statuses_of=None, own=(), branch="develop", checks=None, library="v1.0.0", changed=None):
+    """plan_checks() over CHECKS for a push of `branch`, with `statuses_of` ({commit: [status...]}) as the commits
+    of the same tree (tested), in that order; `own` are the pushed commit's own statuses."""
+    config = {"checks": copy.deepcopy(CHECKS if checks is None else checks)}
+    entry = {"id": "shop-api", "checks": list(config["checks"])}
+    tested = None if statuses_of is None else [(commit, list(found)) for commit, found in statuses_of.items()]
+    return {e["name"]: e for e in pc.plan_checks(config, entry, list(own), changed, branch, "jenkins",
+                                                 tested=tested, library=library)}
+
+
+def passed(name, branch="feature/x", library="v1.0.0", checks=None):
+    """The description a run of `name` that passed on `branch` posts: Passed in Jenkins (plan <its fingerprint>)."""
+    return f"Passed in Jenkins (plan {plan_fingerprint(name, branch, library, checks)})"
+
+
+def plan_fingerprint(name, branch="develop", library="v1.0.0", checks=None):
+    return tested_plan({}, branch=branch, library=library, checks=checks)[name]["fingerprint"]
+
+
+class FingerprintTests(unittest.TestCase):
+    """A planned check's fingerprint: what it runs with, and the library that runs it. A status that says a check
+    passed names it, so a later build can tell whether that pass was of the plan it would run."""
+
+    def test_given_a_plan_when_made_then_every_check_has_a_twelve_digit_fingerprint(self):
+        for entry in tested_plan({}).values():
+            self.assertRegex(entry["fingerprint"], r"^[0-9a-f]{12}$")
+
+    def test_given_the_same_plan_twice_when_fingerprinted_then_it_is_the_same(self):
+        self.assertEqual(plan_fingerprint("unit"), plan_fingerprint("unit"))
+        self.assertNotEqual(plan_fingerprint("unit"), plan_fingerprint("lint"))
+
+    def test_given_any_field_of_a_check_changed_when_fingerprinted_then_it_differs(self):
+        before = plan_fingerprint("unit")
+        for field, value in (("image", "dotnet:11"), ("run", "ci/other.sh"), ("docker", False),
+                             ("credentials", {"OTHER": "nuget-key"}), ("junit", "x.xml"), ("archive", "y/**")):
+            with self.subTest(field=field):
+                checks = copy.deepcopy(CHECKS)
+                checks["unit"][field] = value
+                self.assertNotEqual(plan_fingerprint("unit", checks=checks), before)
+
+    def test_given_paths_changed_when_fingerprinted_then_it_is_the_same(self):
+        # paths decide whether a check runs, not what it runs.
+        checks = copy.deepcopy(CHECKS)
+        checks["unit"]["paths"] = ["other/**"]
+        self.assertEqual(plan_fingerprint("unit", checks=checks), plan_fingerprint("unit"))
+
+    def test_given_another_library_version_when_fingerprinted_then_it_differs(self):
+        self.assertNotEqual(plan_fingerprint("lint", library="v1.0.0"), plan_fingerprint("lint", library="v1.1.0"))
+
+    def test_given_a_renovate_branch_when_fingerprinted_then_a_check_with_credentials_differs(self):
+        # Its credentials are left out there: a pass without them is not a pass of the plan that binds them.
+        self.assertNotEqual(plan_fingerprint("unit", branch="renovate/x"), plan_fingerprint("unit", branch="develop"))
+        self.assertEqual(plan_fingerprint("lint", branch="renovate/x"), plan_fingerprint("lint", branch="develop"))
+
+
+class TestedTreeTests(unittest.TestCase):
+    """A push to develop whose tree a commit of the same tree already passed: a parent, usually the head of the pull
+    request it merged. Its passes count for the push when they are Jenkins' own, of the same plan."""
+
+    def test_given_a_pass_on_the_same_tree_when_develop_is_planned_then_the_check_is_reused_naming_the_commit(self):
+        planned = tested_plan({PARENT: [("lint", "success", "jenkins", passed("lint"))]})
+        fingerprint = planned["lint"]["fingerprint"]
+        self.assertEqual(planned["lint"]["action"], "reuse")
+        self.assertEqual(planned["lint"]["reason"], f"Passed in Jenkins on 1111111, the same tree (plan {fingerprint})")
+        self.assertEqual(planned["unit"]["action"], "run")
+
+    def test_given_a_pass_on_the_same_tree_when_another_branch_is_planned_then_the_check_runs(self):
+        # main, release/*, master and any other branch: always the full run.
+        for branch in ("main", "master", "release/1.2.0", "feature/x", "renovate/x", "develop-2"):
+            with self.subTest(branch=branch):
+                planned = tested_plan({PARENT: [("lint", "success", "jenkins", passed("lint", branch=branch))]},
+                                      branch=branch)
+                self.assertEqual(planned["lint"]["action"], "run")
+
+    def test_given_a_pass_of_another_plan_when_develop_is_planned_then_the_check_runs(self):
+        for description in (passed("lint", library="v0.9.0"), passed("unit"),
+                            "Passed in Jenkins (plan 000000000000)"):
+            with self.subTest(description=description):
+                planned = tested_plan({PARENT: [("lint", "success", "jenkins", description)]})
+                self.assertEqual(planned["lint"]["action"], "run")
+                self.assertIn("not passed on the same tree", planned["lint"]["reason"])
+
+    def test_given_a_renovate_pass_without_credentials_when_develop_is_planned_then_the_check_runs(self):
+        # The renovate/* build ran unit with no credentials; develop binds them.
+        planned = tested_plan({PARENT: [("unit", "success", "jenkins", passed("unit", branch="renovate/x"))]})
+        self.assertEqual(planned["unit"]["action"], "run")
+
+    def test_given_a_pass_by_someone_else_when_develop_is_planned_then_the_check_runs(self):
+        for creator in ("mallory", "", "Jenkins"):
+            with self.subTest(creator=creator):
+                planned = tested_plan({PARENT: [("lint", "success", creator, passed("lint"))]})
+                self.assertEqual(planned["lint"]["action"], "run")
+
+    def test_given_a_result_that_is_not_a_success_when_develop_is_planned_then_the_check_runs(self):
+        for state in ("failure", "error", "pending"):
+            with self.subTest(state=state):
+                planned = tested_plan({PARENT: [("lint", state, "jenkins", passed("lint"))]})
+                self.assertEqual(planned["lint"]["action"], "run")
+
+    def test_given_a_success_that_never_ran_when_develop_is_planned_then_the_check_runs(self):
+        # A skip by paths is a success that ran nothing; a reuse without a plan and an older pass say nothing of
+        # the plan. Only the pass forms with the plan prove the check ran.
+        fingerprint = plan_fingerprint("lint")
+        for description in ("skipped: no changes under src/**", f"skipped: no changes under x (plan {fingerprint})",
+                            "reused: success by jenkins on this commit", "Passed in Jenkins",
+                            f"Passed in Jenkins (plan {fingerprint}) ", f"xPassed in Jenkins (plan {fingerprint})"):
+            with self.subTest(description=description):
+                planned = tested_plan({PARENT: [("lint", "success", "jenkins", description)]})
+                self.assertEqual(planned["lint"]["action"], "run")
+
+    def test_given_a_pass_reused_on_its_commit_or_tree_when_develop_is_planned_then_it_counts(self):
+        fingerprint = plan_fingerprint("lint")
+        for description in (f"Passed in Jenkins on abcdef1, the same tree (plan {fingerprint})",
+                            f"reused: passed in Jenkins on this commit (plan {fingerprint})"):
+            with self.subTest(description=description):
+                planned = tested_plan({PARENT: [("lint", "success", "jenkins", description)]})
+                self.assertEqual(planned["lint"]["action"], "reuse")
+
+    def test_given_two_commits_of_the_same_tree_when_develop_is_planned_then_the_first_with_a_pass_counts(self):
+        planned = tested_plan({PARENT: [("lint", "failure", "jenkins", "Failed in Jenkins (exit 1)")],
+                               OTHER_PARENT: [("lint", "success", "jenkins", passed("lint"))]})
+        self.assertEqual(planned["lint"]["action"], "reuse")
+        self.assertIn("on 2222222,", planned["lint"]["reason"])
+
+    def test_given_its_own_result_from_jenkins_when_develop_is_planned_then_it_wins_over_the_same_tree(self):
+        # A rebuild of the push: Jenkins' own failure on this commit runs again, whatever a parent says.
+        for state in ("failure", "error", "pending"):
+            with self.subTest(state=state):
+                planned = tested_plan({PARENT: [("lint", "success", "jenkins", passed("lint"))]},
+                                      own=[("lint", state, "jenkins", "Failed in Jenkins (exit 1)")])
+                self.assertEqual(planned["lint"]["action"], "run")
+        planned = tested_plan({PARENT: [("lint", "success", "jenkins", passed("lint"))]},
+                              own=[("lint", "success", "mallory", "x")])
+        self.assertEqual(planned["lint"]["action"], "reuse", "someone else's status is not Jenkins' result")
+
+    def test_given_paths_and_no_matching_change_when_develop_is_planned_then_the_skip_still_comes_first(self):
+        planned = tested_plan({PARENT: [("unit", "success", "jenkins", passed("unit"))]}, changed=["README.md"])
+        self.assertEqual(planned["unit"]["action"], "skip")
+
+    def test_given_no_commit_of_the_same_tree_when_develop_is_planned_then_every_check_runs_as_before(self):
+        # A merge whose tree is new (the pull request was behind develop), or a commit that is no merge.
+        planned = tested_plan({})
+        self.assertEqual({e["action"] for e in planned.values()}, {"run"})
+        self.assertEqual(planned["lint"]["reason"], "no earlier result")
+        self.assertEqual(tested_plan(None)["lint"]["reason"], "no earlier result")
+
+
+class SameCommitReuseTests(unittest.TestCase):
+    """A rebuild of one commit reuses Jenkins' own successes as before; when the success was a pass of the same plan,
+    the reuse keeps saying so, so that a later push of the same tree can count it."""
+
+    def test_given_a_pass_of_the_same_plan_when_reused_then_the_reason_keeps_the_plan(self):
+        fingerprint = plan_fingerprint("lint", branch="feature/x")
+        for description in (passed("lint"), f"Passed in Jenkins on abcdef1, the same tree (plan {fingerprint})",
+                            f"reused: passed in Jenkins on this commit (plan {fingerprint})"):
+            with self.subTest(description=description):
+                planned = tested_plan(None, own=[("lint", "success", "jenkins", description)], branch="feature/x")
+                self.assertEqual(planned["lint"]["action"], "reuse")
+                self.assertEqual(planned["lint"]["reason"], f"reused: passed in Jenkins on this commit (plan {fingerprint})")
+
+    def test_given_a_success_of_another_or_no_plan_when_reused_then_it_is_reused_as_before(self):
+        for description in ("Passed in Jenkins", passed("lint", library="v0.9.0"), "skipped: no changes under x", ""):
+            with self.subTest(description=description):
+                planned = tested_plan(None, own=[("lint", "success", "jenkins", description)], branch="feature/x")
+                self.assertEqual(planned["lint"]["action"], "reuse")
+                self.assertEqual(planned["lint"]["reason"], "reused: success by jenkins on this commit")
+
+    def test_given_statuses_without_a_description_when_planned_then_they_are_read_as_before(self):
+        planned = tested_plan(None, own=[("lint", "success", "jenkins")], branch="feature/x")
+        self.assertEqual(planned["lint"]["reason"], "reused: success by jenkins on this commit")
 
 
 # A library and its docs site on one repository, ygg-lib: the library's `repositories` entry runs the
@@ -1391,12 +1568,65 @@ class PlanCliTests(unittest.TestCase):
     def test_given_an_unknown_job_when_planning_then_it_exits_with_one(self):
         self.assertEqual(self.plan(job="nope")[0], 1)
 
+    def test_given_a_description_column_when_planning_then_a_pass_of_the_same_plan_is_kept_on_reuse(self):
+        _, planned, _ = self.plan(statuses="", branch="develop", **{"--library": "v1.0.0"})
+        fingerprint = planned[1]["fingerprint"]
+        line = TAB.join(["lint", "success", "jenkins", f"Passed in Jenkins (plan {fingerprint})"]) + NL
+        status, planned, err = self.plan(statuses=line, branch="develop", **{"--library": "v1.0.0"})
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(planned[1]["reason"], f"reused: passed in Jenkins on this commit (plan {fingerprint})")
+
+    def test_given_the_library_option_when_planning_then_the_fingerprints_follow_it(self):
+        one = self.plan(**{"--library": "v1.0.0"})[1]
+        other = self.plan(**{"--library": "v1.1.0"})[1]
+        same = self.plan(**{"--library": "v1.0.0"})[1]
+        self.assertNotEqual(one[1]["fingerprint"], other[1]["fingerprint"])
+        self.assertEqual(one[1]["fingerprint"], same[1]["fingerprint"])
+
+    def write_tested(self, text):
+        path = scratch("ygg-tested-") / "tested"
+        path.write_text(text, encoding="utf-8", newline="")
+        return str(path)
+
+    def test_given_a_tested_file_when_develop_is_planned_then_a_pass_on_the_same_tree_is_reused(self):
+        fingerprint = self.plan(branch="develop", **{"--library": "v1.0.0"})[1][1]["fingerprint"]
+        text = TAB.join(["a" * 40, "lint", "success", "jenkins", f"Passed in Jenkins (plan {fingerprint})"]) + NL
+        status, planned, err = self.plan(branch="develop", **{"--library": "v1.0.0", "--tested": self.write_tested(text)})
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual((planned[1]["action"], planned[1]["reason"]),
+                         ("reuse", f"Passed in Jenkins on aaaaaaa, the same tree (plan {fingerprint})"))
+        self.assertEqual(planned[0]["action"], "run")
+
+    def test_given_a_tested_file_when_another_branch_is_planned_then_nothing_is_reused_from_it(self):
+        fingerprint = self.plan(branch="main", **{"--library": "v1.0.0"})[1][1]["fingerprint"]
+        text = TAB.join(["a" * 40, "lint", "success", "jenkins", f"Passed in Jenkins (plan {fingerprint})"]) + NL
+        status, planned, _ = self.plan(branch="main", **{"--library": "v1.0.0", "--tested": self.write_tested(text)})
+        self.assertEqual((status, planned[1]["action"]), (0, "run"))
+
+    def test_given_a_malformed_tested_file_when_planning_then_it_exits_with_one(self):
+        for text in ("not-a-commit\tlint\tsuccess\tjenkins\tx\n", "a" * 40 + "\tlint\n"):
+            with self.subTest(text=text):
+                status, planned, err = self.plan(branch="develop", **{"--tested": self.write_tested(text)})
+                self.assertEqual((status, planned), (1, None))
+                self.assertIn("tested", err)
+
+    def test_given_an_empty_tested_file_when_develop_is_planned_then_every_check_plans_as_before(self):
+        status, planned, _ = self.plan(branch="develop", **{"--tested": self.write_tested("")})
+        self.assertEqual((status, [e["action"] for e in planned]), (0, ["run", "run"]))
+
     def test_given_the_wrong_arguments_when_planning_then_it_is_a_usage_error(self):
         self.assertEqual(run_cli("plan", "dotnet-util", "/tmp")[0], 2)
         self.assertEqual(run_cli("plan", "dotnet-util", "/tmp", "--statuses", "a", "--changed", "-")[0], 2)
         self.assertEqual(run_cli("plan", "dotnet-util", "/tmp", "--statuses", "a", "--changed", "-", "--branch")[0], 2)
         self.assertEqual(run_cli("plan", "dotnet-util", "/tmp", "--statuses", "a", "--changed", "-", "--branch", "b",
                                  "--extra", "c")[0], 2)
+        # --library and --tested may be left out, but are given at most once.
+        self.assertEqual(run_cli("plan", "dotnet-util", "/tmp", "--statuses", "a", "--changed", "-", "--branch", "b",
+                                 "--library", "v1", "--library", "v2")[0], 2)
+        self.assertEqual(run_cli("plan", "dotnet-util", "/tmp", "--statuses", "a", "--changed", "-", "--branch", "b",
+                                 "--tested", "a", "--tested", "b")[0], 2)
+        self.assertEqual(run_cli("plan", "dotnet-util", "/tmp", "--statuses", "a", "--changed", "-", "--branch", "b",
+                                 "--tested")[0], 2)
 
 
 if __name__ == "__main__":

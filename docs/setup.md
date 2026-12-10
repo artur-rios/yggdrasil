@@ -1559,7 +1559,7 @@ catalog):
 | Command | Does | Prints |
 |---|---|---|
 | `set-status <repo> <sha> <state> <context> <description> [target-url]` | Sets a commit status; `state` is `pending`, `success`, `failure` or `error` | nothing |
-| `get-statuses <repo> <sha>` | Reads the commit's statuses | `<context>`, a tab, `<state>`, a tab, `<creator>`, one line per context (the latest); `<creator>` is the login that set the status, empty when the server has none. The pipeline reuses a result only when its creator is `forge.jenkinsUser` |
+| `get-statuses <repo> <sha>` | Reads the commit's statuses | `<context>`, a tab, `<state>`, a tab, `<creator>`, a tab, `<description>`, one line per context (the latest); `<creator>` is the login that set the status, empty when the server has none; a tab, newline or backslash in the description is written `\t`, `\n`, `\\`. The pipeline reuses a result only when its creator is `forge.jenkinsUser`, and a push to `develop` counts a pass of a commit with the same tree only when its description names the same plan |
 | `merge-pr <repo> <number> <sha> <title>` | Merges a pull request with a merge commit, and fails if its head is no longer `<sha>` | the merge commit |
 | `create-tag <repo> <tag> <sha>` | Creates a tag | nothing |
 | `create-release <repo> <tag> <sha> <title> [--draft] [--notes-file <file>]` | Creates a release (an unpublished draft with `--draft`), a **prerelease** when the tag's version has a SemVer pre-release part ([Releases](#releases)) | the release id, a tab, its page address |
@@ -1756,7 +1756,7 @@ other instead (one lock per repository, so two releases never overlap).
 | Pull request into `develop` (or, under the `basic` rules, into `main` or `master`) | Nothing (on GitHub the Branch Policy workflow and Actions check it) | `branch-policy`, then the job's checks (its catalog entry's `checks`), as statuses on the head commit; the build fails once all have reported if any failed. On Forgejo with a `mirror`, the `actionsChecks` are copied from GitHub Actions too ([below](#github-actions-and-the-skip)) |
 | Pull request into `main` from anything but `release/x.y.z` | Nothing | `branch-policy` fails it (a `basic` repository passes it) |
 | Release pull request `release/x.y.z` → `main` | GitHub: every GitHub Actions check waited for, each release environment deployed, then merged, tagged and released as before. Forgejo: the same steps without release files | The pipeline of [Releases](#releases) below: checks, GitHub Actions checks (or the skip), deploys, merge, tag, files, publication |
-| Push to `develop`, `main` or `release/*` (and `master` under the `basic` rules) | Deploys to the environments whose `trigger: branch` globs match | The job's checks first, and its `deploy.inputs` when it deploys (reused or skipped where the rules allow); the deploys only if every check passed, and of the commit the checks saw |
+| Push to `develop`, `main` or `release/*` (and `master` under the `basic` rules) | Deploys to the environments whose `trigger: branch` globs match | The job's checks first, and its `deploy.inputs` when it deploys (reused or skipped where the rules allow; on `develop`, a pass of the merged pull request's head is reused when the tree is the same); the deploys only if every check passed, and of the commit the checks saw |
 | Push to another branch that a `branches` glob matches | Deploys | Deploys, with no checks |
 | Tag matching an owner-tagged entry's `tags`, at most a day old | The tag is read on the release agent and must be on `main`; nothing else happens | What the file declares: release files and/or NuGet packages ([Owner tags and NuGet](#owner-tags-and-nuget)) |
 | **Build with Parameters → `DEPLOY_TO`** | Deploys the branch to a `manual` or `branch` environment, no checks | The same |
@@ -1802,6 +1802,18 @@ its `paths` is posted `success` with the reason. A check that already has a `suc
 created by anyone else is never trusted. On GitHub those statuses are created by the App's bot login
 (`<app-slug>[bot]`), so set `forge.jenkinsUser` to it to get reuse, or every check runs again. A push's changed
 files are counted from the last commit of that branch whose checks passed.
+
+A check that passed is posted `Passed in Jenkins (plan <fingerprint>)`: the fingerprint is what it ran with (image,
+command, `docker`, credentials, results and archive globs) and the library's version. **A push to `develop` reuses
+what the merged pull request passed** when the merge's tree is the pull request head's, which it is when the pull
+request was up to date with `develop`: a check whose pass on a parent with the same tree names the same plan is
+posted `Passed in Jenkins on <short hash>, the same tree (plan <fingerprint>)` and not run again. Any check it
+cannot prove that way runs: one the pull request skipped by its `paths`, one that passed under another plan (a
+`renovate/*` build, which binds no credentials, or before a yggdrasil upgrade), one whose status somebody else
+posted. Only `develop` does this; `main`, `release/*`, `master` and tags always run every check. The deploys,
+`deploy.inputs` and `sync.inputs` are unchanged (those inputs still run, for their archives), but a reused check
+collects no `junit` or `archive` in the push's build (look in the pull request's build) and keeps nothing in the
+[package cache](#package-caches). The details: [Which checks run](catalog.md#which-checks-run).
 
 **A pull request whose base branch is changed is not checked again by itself.** Jenkins builds a pull
 request's head (not its merge with the base) and ignores a change that touches only its target

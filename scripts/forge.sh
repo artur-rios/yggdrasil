@@ -4,7 +4,7 @@
 # Needs curl, jq and (only when the environment below does not say) python3 with PyYAML.
 #
 #     scripts/forge.sh set-status     <repo> <sha> <state> <context> <description> [target-url]
-#     scripts/forge.sh get-statuses   <repo> <sha>                  -> "<context>\t<state>\t<creator>" per line
+#     scripts/forge.sh get-statuses   <repo> <sha>                  -> "<context>\t<state>\t<creator>\t<description>" per line
 #     scripts/forge.sh merge-pr       <repo> <number> <sha> <title> -> the merge commit
 #     scripts/forge.sh create-tag     <repo> <tag> <sha>
 #     scripts/forge.sh create-release <repo> <tag> <sha> <title> [--draft] [--notes-file <file>]
@@ -21,10 +21,13 @@
 # state is pending, success, failure or error. get-statuses prints the latest state of each context
 # (GitHub: the newest status in the commit's list of statuses; Forgejo: its combined status) and the
 # login that created it (empty when the server has none: a deleted user), which is how the pipeline
-# tells its own results from anyone else's. merge-pr makes a merge commit and fails if the pull
-# request's head is no longer <sha>. delete-branch succeeds, with a note on stderr, when the branch
-# is already gone. find-release finds a release, a draft too, by its tag (GitHub's own lookup by tag
-# does not return drafts, so the list of releases is searched); tag-sha peels an annotated tag to the
+# tells its own results from anyone else's, and its description (empty when it has none; a tab, a
+# newline or a backslash in it written \t, \n, \\ by jq's @tsv, so a status is one line), where the
+# pipeline's passes name the plan they ran (a push to develop counts them for a commit with the same
+# tree). merge-pr makes a merge commit and fails if the pull request's head is no longer <sha>.
+# delete-branch succeeds, with a note on stderr, when the branch is already gone. find-release finds a
+# release, a draft too, by its tag (GitHub's own lookup by tag does not return drafts, so the list of
+# releases is searched); tag-sha peels an annotated tag to the
 # commit it points to. release-files lists the files attached to a release, which is how an upload is
 # checked; delete-release-file removes one of them by its name (exit 4 when the release has none of that
 # name), which is how publish-release.sh --replace-files uploads a draft's file again. release-tags lists
@@ -292,7 +295,7 @@ github_get_statuses() {
   done
   printf '%s\n' "${pages[@]}" | jq -rs 'add // [] | reduce .[] as $s ({seen: {}, lines: []};
       if .seen[$s.context] then . else .seen[$s.context] = true | .lines += [$s] end)
-    | .lines[] | [.context, .state, (.creator.login // "")] | @tsv'
+    | .lines[] | [.context, .state, (.creator.login // ""), (.description // "")] | @tsv'
 }
 
 github_merge_pr() {
@@ -448,7 +451,7 @@ forgejo_get_statuses() {
   # The state is in the field "status" (GitHub's "state"). 100 pages is far more than any commit has.
   while ((page <= 100)); do
     out=$(request "get-statuses of $sha" GET "$(repo_url "$repo")/commits/$(encode "$sha")/status?limit=50&page=$page") || return 1
-    jq -r '(.statuses // [])[] | [.context, .status, (.creator.login // "")] | @tsv' <<<"$out"
+    jq -r '(.statuses // [])[] | [.context, .status, (.creator.login // ""), (.description // "")] | @tsv' <<<"$out"
     count=$(jq '.statuses // [] | length' <<<"$out")
     ((count == 50)) || return 0
     page=$((page + 1))
