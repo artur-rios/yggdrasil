@@ -60,11 +60,16 @@ public sealed class FakeDocker : HttpMessageHandler
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
         }
 
+        // Without filters, every container; without all=true, only the running ones, as the engine does.
         var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
-        var filters = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(query["filters"]!)!;
-        var wanted = filters["label"];
+        var wanted = query["filters"] is { } filters
+            ? JsonSerializer.Deserialize<Dictionary<string, List<string>>>(filters)!["label"]
+            : [];
+        var all = query["all"] == "true";
         var now = Time.GetUtcNow();
-        var matching = containers.Where(c => wanted.All(label => c.LabelList().Contains(label)))
+        var matching = containers
+            .Where(c => all || c.State == "running")
+            .Where(c => wanted.All(label => c.LabelList().Contains(label)))
             .Select(c => c.Summary(now));
         return Json(new JsonArray([.. matching]));
     }

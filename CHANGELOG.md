@@ -17,6 +17,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   passing check of a push to `develop`, `main` or `master`. See
   [docs/setup.md](docs/setup.md#package-caches).
 
+### Fixed
+
+- **Restarting a server no longer shows every application as degraded for 10 minutes.** The status API counted
+  each container the Docker engine started again after a reboot (or an engine restart) as a crash restart, so every
+  application, environment and host read `degraded` in the console and Grafana until the 10 minutes passed. A
+  container started within 5 minutes of the engine's own start is now not a restart; one that crashes later still
+  is. It is still read from the container list only, with one more request for the running containers when a
+  container has restarted. See [docs/status-api.md](docs/status-api.md#status-values).
+
 ## [0.17.0] - 2026-12-10
 
 ### Changed

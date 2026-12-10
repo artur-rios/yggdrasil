@@ -50,11 +50,12 @@ public static class StatusRules
 
                 var probeOk = probe is { Healthy: true } && probe.LatencyMs <= SlowProbe.TotalMilliseconds;
                 var healthOk = container.Health is null or "healthy";
-                // A restart is this same container started again (restart: unless-stopped after a crash,
-                // or the engine restarting); a redeploy creates a new container, so a fresh deploy is
-                // not one. In an on-demand environment starting a stopped container is how it is used,
-                // and the container list can't tell that start from a crash restart, so it doesn't count:
-                // a crash loop there still shows as restarting (down) or unhealthy.
+                // A restart is this same container started again (restart: unless-stopped after a crash);
+                // a redeploy creates a new container, so a fresh deploy is not one, and the engine or the
+                // host starting again, which starts every container, is not one either. In an on-demand
+                // environment starting a stopped container is how it is used, and the container list
+                // can't tell that start from a crash restart, so it doesn't count: a crash loop there
+                // still shows as restarting (down) or unhealthy.
                 var restartedRecently = !onDemand &&
                                         container.Restarted &&
                                         container.StartedAt is { } startedAt &&
