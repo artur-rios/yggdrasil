@@ -1,5 +1,6 @@
 """The ci agent's package caches: what a repository's checks download (pub, Gradle, NuGet, npm, apt's packages, the
-Android NDK), kept between its checks. Called by scripts/run-check.sh (--toolchains with --scope), in the agent:
+Android NDK, Cargo's registry and git, sccache's compiled crates, cargo-xwin's Windows SDK, rustup's toolchains), kept
+between its checks. Called by scripts/run-check.sh (--toolchains with --scope), in the agent:
 
     python3 scripts/package_cache.py snapshot <cache> <scope>          prints the snapshot a check starts from
     python3 scripts/package_cache.py promote <cache> <scope> <run>     keeps what a passing check downloaded
@@ -20,7 +21,8 @@ A release never uses any of it (the release agent has no cache).
 The layout, under <cache>/packages/<scope>/:
 
     current -> snapshots/<id>     the snapshot new checks start from (a symbolic link, replaced atomically)
-    snapshots/<id>/               a snapshot: pub/ gradle/ nuget/ npm/ apt/archives/ android-ndk/. Never written once
+    snapshots/<id>/               a snapshot: pub/ gradle/ nuget/ npm/ apt/archives/ android-ndk/ cargo/registry/
+                                  cargo/git/ sccache/ xwin/ rustup/. Never written once
                                   it is there: a new one is made of hard links to the last one plus what the check added
     snapshots/<id>.born           when its lineage started (seconds since the epoch); after LINEAGE_DAYS the lineage is
                                   dropped and the next check starts from nothing, so what nothing uses any more goes
@@ -43,11 +45,16 @@ import sys
 import time
 
 # What a snapshot holds; the container sees it at /opt/yggdrasil/cache (run-check.sh sets PUB_CACHE and the others
-# to these). android-ndk is also mounted at $ANDROID_HOME/ndk on its own.
-KINDS = ("pub", "gradle", "nuget", "npm", "apt/archives/partial", "android-ndk")
-# Written by every run and of no use to the next: never kept, and never a reason to make a snapshot.
+# to these). android-ndk is also mounted at $ANDROID_HOME/ndk on its own. The Rust kinds are only named to the check
+# (YGG_CARGO_CACHE, SCCACHE_DIR, XWIN_CACHE_DIR, YGG_RUSTUP_CACHE): a Rust check's own script points its tools there.
+KINDS = ("pub", "gradle", "nuget", "npm", "apt/archives/partial", "android-ndk", "cargo/registry", "cargo/git",
+         "sccache", "xwin", "rustup")
+# Written by every run and of no use to the next: never kept, and never a reason to make a snapshot. Cargo's unpacked
+# sources and git checkouts are made again from its downloads (registry/cache, git/db) in seconds, and would double
+# the cache; rustup's downloads and temporary files are left over from an install.
 NOISE = ("gradle/daemon", "gradle/.tmp", "npm/_logs", "npm/_update-notifier-last-checked", "pub/active_roots",
-         "apt/archives/partial", "apt/archives/lock")
+         "apt/archives/partial", "apt/archives/lock", "cargo/registry/src", "cargo/git/checkouts", "rustup/downloads",
+         "rustup/tmp")
 LINEAGE_DAYS = 30
 RETIRED_HOURS = 24
 SCOPE_DAYS = 30

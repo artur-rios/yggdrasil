@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Rust checks can keep their downloads and compiled crates in the package cache.** A check with a package cache
+  is now also given `YGG_CARGO_CACHE` (Cargo's registry and git), `SCCACHE_DIR` with `SCCACHE_CACHE_SIZE=8G`
+  (sccache's compiled crates), `XWIN_CACHE_DIR` (cargo-xwin's Windows SDK) and `YGG_RUSTUP_CACHE` (rustup's
+  toolchains, for an image without Rust). They are locations only: the check's own script uses them (mosaic-ui's
+  `ci/lib/rust.sh`), and nothing changes for a check that does not. Kept, like the rest of the cache, only from a
+  passing check of a push to `develop`, `main` or `master`. See
+  [docs/setup.md](docs/setup.md#package-caches).
+
 ## [0.17.0] - 2026-12-10
 
 ### Changed

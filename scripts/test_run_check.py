@@ -677,6 +677,25 @@ class PackageCacheRunTests(RunCheckHarness):
         # Removed with the run: but what it said is what apt was told.
         self.assertEqual(list((self.cache / "runs").iterdir()), [])
 
+    def test_given_a_scope_when_run_then_the_rust_caches_are_named_for_the_check_to_use(self):
+        # Locations only: a Rust check's own script points Cargo's registry and git, sccache, cargo-xwin and rustup
+        # there. sccache is capped; nothing that would change how a check that does not ask for them builds.
+        result = self.run_with("--scope", "orpheus")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for setting in ("YGG_CARGO_CACHE=/opt/yggdrasil/cache/cargo", "SCCACHE_DIR=/opt/yggdrasil/cache/sccache",
+                        "SCCACHE_CACHE_SIZE=8G", "XWIN_CACHE_DIR=/opt/yggdrasil/cache/xwin",
+                        "YGG_RUSTUP_CACHE=/opt/yggdrasil/cache/rustup"):
+            self.assertIn(["-e", setting], self.pairs(), setting)
+        settings = [b for a, b in self.pairs() if a == "-e"]
+        for name in ("CARGO_HOME", "RUSTUP_HOME", "RUSTC_WRAPPER", "CARGO_INCREMENTAL"):
+            self.assertFalse([s for s in settings if s.startswith(name + "=")], f"{name} is the check's to set")
+
+    def test_given_no_scope_when_run_then_no_rust_cache_is_named(self):
+        self.assertEqual(self.run_with().returncode, 0)
+        settings = " ".join(b for a, b in self.pairs() if a == "-e")
+        for name in ("YGG_CARGO_CACHE", "SCCACHE_DIR", "XWIN_CACHE_DIR", "YGG_RUSTUP_CACHE"):
+            self.assertNotIn(name, settings)
+
     def test_given_the_apt_configuration_when_a_check_runs_then_apt_keeps_its_packages_in_the_cache(self):
         self.fake("docker", PACKAGE_DOCKER.replace('printf \'%s\\n\' "$@" >"$FAKE_DOCKER_LOG"',
                                                    'printf \'%s\\n\' "$@" >"$FAKE_DOCKER_LOG"\n'
