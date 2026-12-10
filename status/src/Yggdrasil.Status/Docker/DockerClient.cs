@@ -29,8 +29,9 @@ public sealed record ContainerDetails(
     // creation time, to the second (Compose starts it right after creating it, or once its depends_on
     // are healthy); for one that has, as precise as `docker ps`'s "Up ...".
     DateTimeOffset? StartedAt,
-    // Started again after it was created: Docker's restart policy after a crash, a `docker restart`,
-    // or the Docker engine or host restarting. A redeploy is a new container, so it is not one.
+    // Started again after it was created: Docker's restart policy after a crash, or a `docker restart`.
+    // A redeploy is a new container, so it is not one; nor is the start of every container when the
+    // Docker engine, or the host, starts again (see DockerClient.EngineStartAsync).
     bool Restarted,
     string? Image,
     IReadOnlyDictionary<string, string> Labels);
@@ -48,6 +49,16 @@ public sealed partial class DockerClient(HttpClient http, TimeProvider time)
     // Compose creates the containers of a project first, then starts each one once its depends_on are
     // healthy; a start this long after the creation is still that first start, not a restart.
     internal static readonly TimeSpan StartAfterCreation = TimeSpan.FromMinutes(5);
+
+    // A Docker engine that starts (with the host, or on its own) starts every container with a restart
+    // policy again, together; a start this long after the first of them is still part of that, not a
+    // restart. It also covers a container that failed once while its dependencies were coming up.
+    internal static readonly TimeSpan StartAfterEngine = TimeSpan.FromMinutes(5);
+
+    // One per client, and the client is one refresh's: every FindAsync of the refresh shares the one
+    // request for the running containers, made only once a restarted container needs it.
+    private readonly Lock engineLock = new();
+    private Task<DateTimeOffset?>? engineStart;
 
     // Only what is read below; the Engine API's documents are much larger.
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -74,9 +85,20 @@ public sealed partial class DockerClient(HttpClient http, TimeProvider time)
                 .ThenByDescending(container => container.Created)
                 .FirstOrDefault();
 
-            return chosen is null
-                ? new DockerObservation.NotFound()
-                : new DockerObservation.Found(ToDetails(chosen, time.GetUtcNow()));
+            if (chosen is null)
+            {
+                return new DockerObservation.NotFound();
+            }
+
+            var details = ToDetails(chosen, time.GetUtcNow());
+            if (details is { Restarted: true, StartedAt: { } startedAt } &&
+                await EngineStartAsync(cancellationToken) is { } engineStartedAt &&
+                startedAt - engineStartedAt < StartAfterEngine)
+            {
+                details = details with { Restarted = false };
+            }
+
+            return new DockerObservation.Found(details);
         }
         catch (DockerException e)
         {
@@ -99,6 +121,44 @@ public sealed partial class DockerClient(HttpClient http, TimeProvider time)
         {
             return new DockerObservation.Unreachable("docker proxy returned an unexpected response");
         }
+    }
+
+    /// <summary>
+    /// When the Docker engine last started, if that is what started the running containers; null when
+    /// it has been running since before any of them was created. The list has no engine start time, so
+    /// it is read from the containers: one that started with the engine has restarted (it was created
+    /// before), and the engine started every such container at once, so the first of them to start
+    /// marks it. A crash restarts one container, and only that one: at least two running containers
+    /// that restarted within <see cref="StartAfterEngine"/> of the earliest start are needed, and no
+    /// running container may have started before it, which a long-running one would have.
+    /// </summary>
+    private Task<DateTimeOffset?> EngineStartAsync(CancellationToken cancellationToken)
+    {
+        lock (engineLock)
+        {
+            return engineStart ??= ReadEngineStartAsync(cancellationToken);
+        }
+    }
+
+    private async Task<DateTimeOffset?> ReadEngineStartAsync(CancellationToken cancellationToken)
+    {
+        // Running ones only (no all=true): a container the engine did not start again has no say.
+        var running = await GetAsync<List<ContainerSummary>>("containers/json", cancellationToken) ?? [];
+        var now = time.GetUtcNow();
+        var starts = running
+            .Select(container => Started(container, now))
+            .Where(start => start.StartedAt is not null)
+            .OrderBy(start => start.StartedAt)
+            .ToList();
+
+        if (starts.Count < 2 || !starts[0].Restarted)
+        {
+            return null;
+        }
+
+        var first = starts[0].StartedAt!.Value;
+        var together = starts.Count(start => start.Restarted && start.StartedAt!.Value - first < StartAfterEngine);
+        return together >= 2 ? first : null;
     }
 
     private async Task<T?> GetAsync<T>(string path, CancellationToken cancellationToken) where T : class

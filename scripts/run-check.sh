@@ -30,9 +30,10 @@
 #               the branch policy mounts the whole workspace and runs in its app/).
 #   --scope     with --toolchains: the repository's own package cache (scripts/package_cache.py has the whole
 #               story). The check gets its current snapshot as an overlay at /opt/yggdrasil/cache, with PUB_CACHE,
-#               GRADLE_USER_HOME, NUGET_PACKAGES, npm_config_cache and APT_CONFIG pointing into it, and, when its
-#               image has an ANDROID_HOME, the snapshot's android-ndk/ as an overlay at $ANDROID_HOME/ndk. What
-#               the check writes there is thrown away, unless:
+#               GRADLE_USER_HOME, NUGET_PACKAGES, npm_config_cache and APT_CONFIG pointing into it (and, for a
+#               Rust check's script to use, YGG_CARGO_CACHE, SCCACHE_DIR, XWIN_CACHE_DIR and YGG_RUSTUP_CACHE),
+#               and, when its image has an ANDROID_HOME, the snapshot's android-ndk/ as an overlay at
+#               $ANDROID_HOME/ndk. What the check writes there is thrown away, unless:
 #   --promote   the check passed: what it added to the cache becomes the repository's next snapshot. The pipeline
 #               library asks for it on a push to develop, main or master only, never for a pull request.
 #   command     what the container runs; everything after `--`.

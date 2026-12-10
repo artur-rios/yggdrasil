@@ -128,6 +128,94 @@ public class DockerClientTests
         Assert.InRange(found.StartedAt!.Value, started, started.AddHours(uptimeSeconds >= 3600 ? 0.5 : 0).AddMinutes(1));
     }
 
+    // A host whose Docker engine (or the host itself) started again `ago`: it started every
+    // container with a restart policy again, each long after it was created.
+    private static FakeDocker EngineStartedAgain(TimeSpan ago, params FakeContainer[] more)
+    {
+        var docker = Docker()
+            .Add(new FakeContainer("traefik", "yggdrasil", Service: "traefik", Created: Now.AddDays(-20), StartedAt: Now - ago))
+            .Add(new FakeContainer("grafana", "yggdrasil", Service: "grafana", Created: Now.AddDays(-20), StartedAt: Now - ago))
+            .Add(new FakeContainer("status", "yggdrasil", Service: "status", Created: Now.AddDays(-6), StartedAt: Now - ago + TimeSpan.FromSeconds(20)));
+        foreach (var container in more)
+        {
+            docker.Add(container);
+        }
+
+        return docker;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(40)]
+    [InlineData(150)]
+    public async Task GivenTheEngineStartedAgain_WhenFinding_ThenAContainerItStartedWithItHasNotRestarted(int secondsAfterTheEngine)
+    {
+        var docker = EngineStartedAgain(TimeSpan.FromMinutes(4),
+            new FakeContainer("c1", "heimdall-api", Created: Now.AddDays(-3), StartedAt: Now.AddMinutes(-4).AddSeconds(secondsAfterTheEngine)));
+
+        var found = Assert.IsType<DockerObservation.Found>(
+            await Client(docker).FindAsync(new ContainerSelector("heimdall-api", null), CancellationToken.None)).Container;
+
+        Assert.False(found.Restarted);
+        // Still the start of this run, from its uptime: not its creation days ago.
+        Assert.NotNull(found.StartedAt);
+        Assert.InRange(found.StartedAt!.Value, Now.AddMinutes(-4), Now);
+    }
+
+    [Fact]
+    public async Task GivenACrashLongAfterTheEngineStartedAgain_WhenFinding_ThenItRestarted()
+    {
+        var docker = EngineStartedAgain(TimeSpan.FromHours(3),
+            new FakeContainer("c1", "heimdall-api", Created: Now.AddDays(-3), StartedAt: Now.AddMinutes(-4)));
+
+        var found = Assert.IsType<DockerObservation.Found>(
+            await Client(docker).FindAsync(new ContainerSelector("heimdall-api", null), CancellationToken.None)).Container;
+
+        Assert.True(found.Restarted);
+    }
+
+    [Fact]
+    public async Task GivenOthersRunningSinceTheirCreation_WhenFinding_ThenACrashedContainerRestarted()
+    {
+        var docker = Docker()
+            .Add(new FakeContainer("traefik", "yggdrasil", Service: "traefik", Created: Now.AddDays(-20)))
+            .Add(new FakeContainer("c1", "heimdall-api", Created: Now.AddDays(-3), StartedAt: Now.AddMinutes(-4)));
+
+        var found = Assert.IsType<DockerObservation.Found>(
+            await Client(docker).FindAsync(new ContainerSelector("heimdall-api", null), CancellationToken.None)).Container;
+
+        Assert.True(found.Restarted);
+    }
+
+    [Fact]
+    public async Task GivenTheOnlyRestartIsTheOldestRunningContainer_WhenFinding_ThenItRestarted()
+    {
+        // Everything else was deployed after the crash: one restart on its own is not the engine's.
+        var docker = Docker()
+            .Add(new FakeContainer("traefik", "yggdrasil", Service: "traefik", Created: Now.AddMinutes(-6)))
+            .Add(new FakeContainer("c1", "heimdall-api", Created: Now.AddDays(-3), StartedAt: Now.AddMinutes(-8)));
+
+        var found = Assert.IsType<DockerObservation.Found>(
+            await Client(docker).FindAsync(new ContainerSelector("heimdall-api", null), CancellationToken.None)).Container;
+
+        Assert.True(found.Restarted);
+    }
+
+    [Fact]
+    public async Task GivenSeveralRestartedContainers_WhenFindingEach_ThenTheEngineIsAskedOnceForItsRunningContainers()
+    {
+        var docker = EngineStartedAgain(TimeSpan.FromMinutes(4));
+        var client = Client(docker);
+
+        foreach (var service in new[] { "traefik", "grafana", "status" })
+        {
+            await client.FindAsync(new ContainerSelector("yggdrasil", service), CancellationToken.None);
+        }
+
+        Assert.Single(docker.Requests, request => request == "/containers/json");
+        Assert.All(docker.Requests, request => Assert.StartsWith("/containers/json", request));
+    }
+
     [Theory]
     [InlineData("exited")]
     [InlineData("created")]

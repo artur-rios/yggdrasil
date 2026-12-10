@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-10
+
+### Added
+
+- **Rust checks can keep their downloads and compiled crates in the package cache.** A check with a package cache
+  is now also given `YGG_CARGO_CACHE` (Cargo's registry and git), `SCCACHE_DIR` with `SCCACHE_CACHE_SIZE=8G`
+  (sccache's compiled crates), `XWIN_CACHE_DIR` (cargo-xwin's Windows SDK) and `YGG_RUSTUP_CACHE` (rustup's
+  toolchains, for an image without Rust). They are locations only: the check's own script uses them (mosaic-ui's
+  `ci/lib/rust.sh`), and nothing changes for a check that does not. Kept, like the rest of the cache, only from a
+  passing check of a push to `develop`, `main` or `master`. See
+  [docs/setup.md](docs/setup.md#package-caches).
+
+### Fixed
+
+- **Restarting a server no longer shows every application as degraded for 10 minutes.** The status API counted
+  each container the Docker engine started again after a reboot (or an engine restart) as a crash restart, so every
+  application, environment and host read `degraded` in the console and Grafana until the 10 minutes passed. A
+  container started within 5 minutes of the engine's own start is now not a restart; one that crashes later still
+  is. It is still read from the container list only, with one more request for the running containers when a
+  container has restarted. See [docs/status-api.md](docs/status-api.md#status-values).
+
 ## [0.17.0] - 2026-12-10
 
 ### Changed
@@ -1959,7 +1980,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/artur-rios/yggdrasil/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/artur-rios/yggdrasil/compare/v0.14.1...v0.15.0
