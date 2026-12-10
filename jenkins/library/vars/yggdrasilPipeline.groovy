@@ -64,7 +64,10 @@
 //   push to develop, main or release/* (and master, under the basic rules), with yggdrasil.yml
 //                            -> the checks, then the branch's deploys only if every check passed; a
 //                               check named in deploy.inputs hands its archive to the image build. On
-//                               main, before the deploys, the job that syncs (yggdrasil.yml's sync, the
+//                               develop alone, a check that passed under the same plan on a parent with
+//                               the same tree (the head of the pull request the push merged) is reused,
+//                               not run: "Passed in Jenkins on <short hash>, the same tree"
+//                               (reusesTestedTrees). On main, before the deploys, the job that syncs (yggdrasil.yml's sync, the
 //                               repository's deciding entry) copies its files into another repository of
 //                               the catalog and pushes them to its main (syncRepository)
 //   branch pushed            -> every environment with trigger: branch whose `branches` glob matches
@@ -135,6 +138,9 @@ import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
 @Field static final String CHECK_NAME = '[a-z0-9][a-z0-9._-]*'
 @Field static final String ENV_VAR = '[A-Za-z_][A-Za-z0-9_]*'
 @Field static final String IMAGE = '[A-Za-z0-9][A-Za-z0-9._/:@-]*'
+// A planned check's fingerprint (pipeline_config.py plan_fingerprint): what it runs with and the library that runs
+// it, named by a pass's status so that a push to develop can tell a pass of its own plan (reusesTestedTrees).
+@Field static final String FINGERPRINT = '[0-9a-f]{12}'
 // A status context: a check's name, branch-policy, deploy/<environment>, or a GitHub Actions check named in the
 // catalog (".NET build, coverage and process lifecycle (windows-latest)"): printable ASCII, at most 100
 // characters, no space at either end. catalog.py validates actionsChecks with the same rule (STATUS_CONTEXT). It
@@ -631,13 +637,33 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
   }
   withEnv(["YGG_REPO=${ctx.repo}", "YGG_SHA=${state.sha}", "YGG_DIFF_MODE=${diffMode}", "YGG_DIFF_BASE=${diffBase}",
            "YGG_BRANCH=${branch}", "YGG_DEPLOYING=${deploying ? '1' : ''}", "YGG_RELEASING=${releasing ? '1' : ''}",
-           "YGG_SYNCING=${syncing ? '1' : ''}"]) {
+           "YGG_SYNCING=${syncing ? '1' : ''}", "YGG_LIBRARY=${libraryVersion()}",
+           "YGG_TESTED=${mode == 'push' && reusesTestedTrees() ? '1' : ''}"]) {
     withForgeToken('read') {
-      // Without the statuses nothing is reused: every check runs, which is the safe way to be wrong.
+      // Without the statuses nothing is reused: every check runs, which is the safe way to be wrong. On a push to
+      // develop, the statuses of the commit's parents whose tree is the commit's own too (a merge's second parent
+      // is the head of the pull request it merged), each line after its parent and a tab: plan --tested reuses
+      // the passes among them of the same plan. A parent whose statuses cannot be read gives nothing.
       sh(script: '''
         if ! bash yggdrasil/scripts/forge.sh get-statuses "$YGG_REPO" "$YGG_SHA" >"$YGG_TMP/statuses"; then
           echo "Could not read the statuses of $YGG_SHA: every check runs." >&2
           : >"$YGG_TMP/statuses"
+        fi
+        if [ -n "$YGG_TESTED" ]; then
+          : >"$YGG_TMP/tested"
+          tree=$(git -C app rev-parse "HEAD^{tree}") || tree=
+          parents=$(git -C app rev-list --parents -n 1 HEAD | cut -d ' ' -f 2-) || parents=
+          for parent in $parents; do
+            [ -n "$tree" ] || break
+            [ "$(git -C app rev-parse "$parent^{tree}")" = "$tree" ] || continue
+            if bash yggdrasil/scripts/forge.sh get-statuses "$YGG_REPO" "$parent" >"$YGG_TMP/parent"; then
+              while IFS= read -r line; do
+                printf '%s\\t%s\\n' "$parent" "$line"
+              done <"$YGG_TMP/parent" >>"$YGG_TMP/tested"
+            else
+              echo "Could not read the statuses of $parent: none of its results is reused." >&2
+            fi
+          done
         fi
       ''')
     }
@@ -654,11 +680,12 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
         echo "The changed files are not known: every check runs." >&2
       fi
       set --
+      if [ -n "$YGG_TESTED" ]; then set -- "$@" --tested "$YGG_TMP/tested"; fi
       if [ -n "$YGG_DEPLOYING" ]; then set -- "$@" --deploying; fi
       if [ -n "$YGG_RELEASING" ]; then set -- "$@" --release; fi
       if [ -n "$YGG_SYNCING" ]; then set -- "$@" --syncing; fi
       python3 yggdrasil/scripts/pipeline_config.py plan "$YGG_JOB" app --statuses "$YGG_TMP/statuses" \\
-        --changed "$changed" --branch "$YGG_BRANCH" "$@" >"$YGG_TMP/plan.json"
+        --changed "$changed" --branch "$YGG_BRANCH" --library "$YGG_LIBRARY" "$@" >"$YGG_TMP/plan.json"
     ''', returnStatus: true)
     if (code != 0) {
       error "pipeline_config.py plan failed (exit ${code}); its message is above."
@@ -718,6 +745,18 @@ String lastCheckedCommit() {
     build = build.previousBuild
   }
   return null
+}
+
+// Whether this build's plan counts the passes of a commit with the same tree as its own (pipeline_config.py plan
+// --tested): a push to develop, nothing else. The merge of a pull request that was up to date has the tree of the
+// pull request's head, whose checks just passed; on develop, a pass of the same plan on that tree is reused
+// ("Passed in Jenkins on <short hash>, the same tree"). Never a pull request, a tag, main, master or release/*:
+// what goes to production, and what a release is cut from, always runs every check. Nothing else of the build
+// changes: deploy.inputs and sync.inputs still run (their archives are needed), the deploys follow, and a reused
+// check, which runs nothing, collects no junit or archive in this build (they are in the pull request's build)
+// and keeps nothing in the package cache.
+boolean reusesTestedTrees() {
+  return !env.CHANGE_ID && !env.TAG_NAME && env.BRANCH_NAME == 'develop'
 }
 
 // ---- Branch policy ----
@@ -897,7 +936,8 @@ boolean runCheck(Map ctx, Map state, Map check) {
     echo "Check ${check.name} could not run: ${printable(problem)}"
   }
   boolean passed = code == 0 && problem == null
-  String description = passed ? 'Passed in Jenkins'
+  // A pass names its plan (pipeline_config.py PASSED): what a later push to develop of the same tree reuses.
+  String description = passed ? "Passed in Jenkins (plan ${check.fingerprint})"
     : problem != null ? "Could not run: ${problem}" : "Failed in Jenkins (exit ${code})"
   reportStatus(ctx.repo, state.sha, passed ? 'success' : 'failure', check.name, description)
   if (!passed) {
@@ -3119,6 +3159,9 @@ String planProblem(List planned, Map entry) {
     }
     if (!(check.run instanceof String) || !check.run.trim()) {
       return "${check.name}: no command to run"
+    }
+    if (!(check.fingerprint instanceof String) || !(check.fingerprint ==~ FINGERPRINT)) {
+      return "${check.name}: '${printable(check.fingerprint)}' is not a fingerprint"
     }
     if (check.credentials != null && !(check.credentials instanceof Map)) {
       return "${check.name}: credentials is not a map"

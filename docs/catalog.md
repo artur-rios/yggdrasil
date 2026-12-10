@@ -326,9 +326,9 @@ environment, `owner-tag`, or `none`) and `tags` (`v*` for applications).
 ### Which checks run
 
 For a build of a branch the pipeline asks `python3 scripts/pipeline_config.py plan <job-id> <repo-dir>
---statuses <file> --changed <file|-> --branch <name> [--deploying] [--release] [--syncing]` what to do with
-each check the job needs, and gets a JSON list: `{name, action, reason, image, run, docker, credentials, junit,
-archive}`. The checks are the entry's `checks` in catalog order (with `--release`, the releasing job's
+--statuses <file> --changed <file|-> --branch <name> [--library <version>] [--tested <file>] [--deploying]
+[--release] [--syncing]` what to do with each check the job needs, and gets a JSON list: `{name, action, reason,
+image, run, docker, credentials, junit, archive, fingerprint}`. The checks are the entry's `checks` in catalog order (with `--release`, the releasing job's
 release pull request: `repositoryChecks` instead), then, with `--deploying`, the `deploy.inputs` not among
 them, then, with `--syncing`, the `sync.inputs` not among those; each once, and nothing else of the file.
 `--release` for a job that does not release is an error. `--syncing` adds the sync inputs only for the job that
@@ -336,16 +336,43 @@ syncs (`describe`'s `syncs`): for any other job, or a repository without the fil
 build of `main` can pass it.
 
 - `--statuses` is the output of `forge.sh get-statuses` for the commit (`<context>`, `<state>`, `<creator>`,
-  tab separated); `--changed` lists the changed files, one path per line, or is `-` when they are unknown;
-  `--deploying` says the build deploys afterwards, `--syncing` that it is a push to `main`, which syncs; the
-  flags come last, in any order.
+  `<description>`, tab separated); `--changed` lists the changed files, one path per line, or is `-` when they are
+  unknown; `--library` is the version of the yggdrasil library the build runs; `--tested` holds the statuses of
+  the commits with the same tree as this one (each `get-statuses` line after the commit and a tab), which the
+  pipeline gives on a push to `develop` only; `--deploying` says the build deploys afterwards, `--syncing` that it
+  is a push to `main`, which syncs. `--library` and `--tested` may be left out; the flags come last, in any order.
+- `fingerprint` is 12 hex digits of a SHA-256 over what the check runs with (`name`, `image`, `run`, `docker`,
+  `credentials`, `junit`, `archive`, but not `paths`) and `--library`. A check that passes is posted
+  `Passed in Jenkins (plan <fingerprint>)`, so a later build can tell a pass of its own plan from any other.
 - **reuse**: the commit already has a `success` for the check created by `forge.jenkinsUser`. A success
-  created by anyone else is not trusted, and neither is a failure or a pending: those checks `run`.
+  created by anyone else is not trusted, and neither is a failure or a pending: those checks `run`. When that
+  success was a pass of the same fingerprint, the reuse is posted `reused: passed in Jenkins on this commit (plan
+  <fingerprint>)` and still counts for the next push of the same tree.
+- **reuse of a tested tree**, on a push to `develop` only (with `--tested` and `--branch develop`): the commit has
+  no result of Jenkins' own for the check, its `paths` do not skip it, and one of the commits with the same tree has
+  a `success` by `forge.jenkinsUser` that says it passed under the **same fingerprint**: `Passed in Jenkins (plan
+  <fingerprint>)`, `Passed in Jenkins on <short hash>, the same tree (plan <fingerprint>)` or `reused: passed in
+  Jenkins on this commit (plan <fingerprint>)`, the whole description. It is posted `Passed in Jenkins on <short
+  hash>, the same tree (plan <fingerprint>)`, naming that commit. A skip (`skipped: ...`), a reuse that names no
+  plan, an older `Passed in Jenkins`, or a pass of another plan (another image or command, a `renovate/*` build
+  without the credentials, another library version) proves nothing, and the check runs.
 - **skip**: the check has `paths`, the changed files are known and none matches. `*` stays in one directory,
   `**` crosses directories (`src/**` matches `src/a/b.cs`, `docs/*.md` does not match `docs/a/b.md`, `**/*.md`
   matches `README.md`). When the changes are unknown (`-`) the check runs, and so it does when `yggdrasil.yml`
   itself changed: an image bump or a new command must run before it is merged.
 - **run**: everything else. On a `renovate/*` branch `credentials` is always `{}`.
+
+**A push to `develop` reuses what its pull request passed.** The pipeline gives `--tested` on a push to `develop`
+(never a pull request, a tag, `main`, `master` or `release/*`, which always run their checks): the statuses of the
+pushed commit's parents whose tree is the commit's own. The merge commit of a pull request that was up to date with
+`develop` has the tree of the pull request's head, its second parent, whose checks just passed; so its checks are
+reused instead of run again. A merge whose tree is new (the pull request was behind `develop`) has no such parent,
+and runs. What does not change: a `deploy.inputs` check still runs when the push deploys, and a `sync.inputs` check
+when it syncs (their archives are needed); the deploys follow as before. A reused check runs nothing, so the push's
+build has none of its `junit` results or `archive` (they are in the pull request's build: a coverage report, say),
+and it keeps nothing in the [package cache](setup.md#package-caches): that cache grows from the checks a push runs.
+A check that looks at the refs rather than the tree (whether the commit is a branch's tip) decides on the pull
+request's head; a `release/*` branch runs every check anyway.
 
 Reuse works across the jobs of one repository: when two of its entries list the same check, a success one job
 posted counts for the other's build of the same commit. A deploy input is the exception when the build deploys:

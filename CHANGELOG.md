@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-10
+
+### Changed
+
+- **A push to `develop` reuses the checks its pull request passed on the same tree.** The merge of a pull request
+  that was up to date with `develop` has the tree of the pull request's head, whose checks just passed; the push's
+  build now posts each of those passes on the merge commit (`Passed in Jenkins on <short hash>, the same tree`)
+  instead of running the check again. Only a pass of the same plan counts: a check that passes is now posted
+  `Passed in Jenkins (plan <fingerprint>)`, the fingerprint covering its image, command, `docker`, credentials,
+  `junit`, `archive` and the library's version, so a `renovate/*` build without credentials, a skip by `paths`, or
+  a result from before an upgrade is never reused, and those checks run. `main`, `release/*`, `master` and tags
+  always run every check; `deploy.inputs` and `sync.inputs` still run, and the deploys are unchanged. A reused check
+  collects no `junit` or `archive` in the push's build (they are in the pull request's) and keeps nothing in the
+  package cache. `forge.sh get-statuses` prints a fourth column, the status' description. See
+  [docs/catalog.md](docs/catalog.md#which-checks-run).
+
 ## [0.16.0] - 2026-12-09
 
 ### Added
@@ -1943,7 +1959,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/artur-rios/yggdrasil/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/artur-rios/yggdrasil/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/artur-rios/yggdrasil/compare/v0.14.0...v0.14.1
