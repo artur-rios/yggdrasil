@@ -1861,13 +1861,26 @@ after a day. To look, as the admin: `sudo -u ci du -sh /home/ci/agent/toolchains
 #### Package caches
 
 What a check downloads itself is kept too, per repository (`scripts/package_cache.py`): pub's packages, Gradle's
-distributions and dependencies, the Android NDK that Gradle installs, NuGet's and npm's packages, and the `.deb`
-files `apt-get` fetches.
+distributions and dependencies, the Android NDK that Gradle installs, NuGet's and npm's packages, the `.deb`
+files `apt-get` fetches, and, for a Rust check that asks for them, Cargo's downloads, sccache's compiled crates,
+cargo-xwin's Windows SDK and rustup's toolchains.
 
 - Every check of a repository gets that repository's current **snapshot** as an overlay at `/opt/yggdrasil/cache`,
   with `PUB_CACHE`, `GRADLE_USER_HOME`, `NUGET_PACKAGES` and `npm_config_cache` pointing into it, and `APT_CONFIG`
   naming a file that tells `apt-get` to keep its packages there. An image with an `ANDROID_HOME` (the Flutter image)
   also gets the snapshot's `android-ndk/` as an overlay at `$ANDROID_HOME/ndk`.
+- **Rust** is named, not imposed: a Rust image keeps its own toolchain under `CARGO_HOME` and `RUSTUP_HOME`, so those
+  are left alone, and the check's own script uses what it wants of these:
+
+  | Variable | Points at | For |
+  |---|---|---|
+  | `YGG_CARGO_CACHE` | `/opt/yggdrasil/cache/cargo` | Link `$CARGO_HOME/registry` and `$CARGO_HOME/git` to its `registry/` and `git/`: the crates and git dependencies Cargo downloads. Their unpacked copies (`registry/src`, `git/checkouts`) are not kept: Cargo makes them again in seconds |
+  | `SCCACHE_DIR`, `SCCACHE_CACHE_SIZE=8G` | `/opt/yggdrasil/cache/sccache` | sccache's local cache, when the script runs a pinned sccache as `RUSTC_WRAPPER` (with `CARGO_INCREMENTAL=0`): the dependencies' compiled crates. It cannot keep what the linker makes (binaries, `cdylib`, proc-macros, build scripts) or a release's LTO, which still build each time |
+  | `XWIN_CACHE_DIR` | `/opt/yggdrasil/cache/xwin` | cargo-xwin reads it by itself: Microsoft's C runtime and Windows SDK, downloaded once instead of in every Windows build |
+  | `YGG_RUSTUP_CACHE` | `/opt/yggdrasil/cache/rustup` | `RUSTUP_HOME` for an image without Rust (the Android SDK image), so the pinned toolchain and its targets are installed once. Its `downloads/` and `tmp/` are not kept |
+
+  Each check sees its own copy of the snapshot, so several sccache servers never share a directory (sccache's local
+  cache supports one at a time). mosaic-ui's `ci/lib/rust.sh` (`rust_cache`) is the example.
 - What the check writes there is its own and is thrown away, **unless the build is a push to `develop`, `main` or
   `master` and the check passed**. Then what it added becomes the repository's next snapshot: hard links to the last
   one plus the new files, so a snapshot costs links, not a copy. A check that only rewrote files (a lock, an index)
@@ -1887,13 +1900,21 @@ cache is only as trustworthy as the checks that wrote it:
 A `docker: true` check can change it all the same (the [accepted risk](#accepted-risks)); a release never uses it.
 
 **Until a push of the repository passes, its cache is empty** and its checks download as before. The first check of
-each kind on `develop` fills it.
+each kind on `develop` fills it. A Rust check's sccache entries are keyed on the compiler, its arguments, the
+sources and the `CARGO_*` environment: a new Rust release (an image bump) misses everything until a push that
+runs the check keeps the new entries. A push to `develop` that reuses its checks from the pull request's head
+(the same tree) runs none, so keeps nothing: the cache grows from the pushes whose checks run (a merge with a new
+tree, and every push to `main`). That is the trade-off for not running those checks again; there are no
+separate warm-up runs. Third-party crates, the bulk of what sccache keeps, change only with `Cargo.lock`, so a cache
+a few merges old still serves most of a build.
 
 **Not covered.** The Android platforms that `sdkmanager` installs into the image's own SDK (orpheus' `android-37`): an
 overlay there would hide the image's own platforms. Also `docker build` steps (chimera's `container` check, the docs
 sites' images), whose layers the engine's build cache already keeps.
 
-**Disk and lifetime.** A snapshot that was replaced is kept for a day (a check may still read it), then removed.
+**Disk and lifetime.** sccache stays under its 8 GB cap (it removes its least recently used entries); the rest
+is about the size of what was downloaded (a Rust repository's crates, a few hundred MB; cargo-xwin's SDK and a
+rustup toolchain, a GB or two). A snapshot that was replaced is kept for a day (a check may still read it), then removed.
 Every 30 days a repository's cache starts over from nothing, so packages nothing uses any more go. A repository
 whose checks have not run for 30 days loses its cache. To look, as the admin:
 `sudo -u ci du -sh /home/ci/agent/toolchains/packages/*`. To empty one, remove its directory while none of its checks

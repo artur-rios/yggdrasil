@@ -74,7 +74,8 @@ class PackageCacheTests(unittest.TestCase):
     def test_given_no_cache_when_a_check_starts_then_it_gets_an_empty_snapshot_of_every_kind(self):
         snapshot = self.snapshot()
         self.assertEqual(snapshot.parent, self.scope_dir() / "snapshots")
-        for kind in ("pub", "gradle", "nuget", "npm", "apt/archives/partial", "android-ndk"):
+        for kind in ("pub", "gradle", "nuget", "npm", "apt/archives/partial", "android-ndk", "cargo/registry",
+                     "cargo/git", "sccache", "xwin", "rustup"):
             self.assertTrue((snapshot / kind).is_dir(), kind)
         self.assertEqual(os.readlink(self.scope_dir() / "current"), f"snapshots/{snapshot.name}")
         self.assertTrue((self.scope_dir() / ".used").is_file())
@@ -124,6 +125,25 @@ class PackageCacheTests(unittest.TestCase):
                 self.assertFalse((made / relative).exists(), relative)
         self.assertTrue((made / "apt/archives/partial").is_dir(), "apt needs its partial directory")
         self.assertTrue(first.is_dir())
+
+    def test_given_rust_downloads_and_their_unpacked_copies_when_kept_then_only_the_downloads_are(self):
+        # Cargo unpacks a crate's sources (registry/src) and checks out a git dependency (git/checkouts) from what it
+        # downloaded, in seconds; rustup leaves its downloads and temporary files behind. None is worth keeping.
+        self.snapshot()
+        unpacked = {"cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs": "src",
+                    "cargo/git/checkouts/tauri-0123456789abcdef/abc1234/Cargo.toml": "checkout",
+                    "rustup/downloads/0123abcd": "partial", "rustup/tmp/x": "tmp"}
+        self.assertIsNone(self.promote(self.new_run(unpacked)))
+        kept = {"cargo/registry/cache/index.crates.io-1949cf8c6b5b557f/serde-1.0.229.crate": "crate",
+                "cargo/registry/index/index.crates.io-1949cf8c6b5b557f/.cache/se/rd/serde": "index",
+                "cargo/git/db/tauri-0123456789abcdef/HEAD": "db",
+                "sccache/a/b/ab0123": "object", "xwin/dl/crt.vsix": "crt",
+                "rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/rustc": "rustc"}
+        made = self.promote(self.new_run({**unpacked, **kept}))
+        for relative, text in kept.items():
+            self.assertEqual((made / relative).read_text(), text, relative)
+        for relative in unpacked:
+            self.assertFalse((made / relative).exists(), relative)
 
     def test_given_an_ndk_the_check_installed_when_kept_then_it_is_under_android_ndk(self):
         self.snapshot()
