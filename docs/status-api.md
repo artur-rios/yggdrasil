@@ -182,7 +182,7 @@ The whole host in one response, answered from memory at once. A console loads on
 | Status | Application |
 |---|---|
 | `up` | Container running (and `healthy` if it has a health check), **and** the probe returns 2xx |
-| `degraded` | Container running, but the probe fails or is slower than 2 s, or Docker reports `unhealthy` or `starting`, or it restarted in the last 10 minutes |
+| `degraded` | Container running, but the probe fails or is slower than 2 s, or Docker reports `unhealthy` or `starting`, or it restarted in the last 10 minutes. Starting again with the Docker engine (the host or the engine restarted) is not a restart: a container started within 5 minutes of the first start of the engine's running containers, when that first one and at least one other restarted together, is not one |
 | `stopped` | In an on-demand environment (`onDemand: true`): the container exists and is `exited` or `created`, i.e. stopped normally (`ygg env stop`, or an automatic deploy that left it stopped). Neutral, not a problem. Not probed |
 | `down` | A container exists but is not `running` (any other Docker state: `restarting`, `paused`, `dead`..., and `exited` or `created` outside an on-demand environment), or the probe fails and there is no container information to say otherwise |
 | `not_deployed` | No container for the application in that environment on this host |
