@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-10
+
 ### Added
 
 - **Rust checks can keep their downloads and compiled crates in the package cache.** A check with a package cache
@@ -1978,7 +1980,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/artur-rios/yggdrasil/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/artur-rios/yggdrasil/compare/v0.14.1...v0.15.0
