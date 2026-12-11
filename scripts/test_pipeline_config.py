@@ -993,12 +993,25 @@ class TestedTreeTests(unittest.TestCase):
         self.assertEqual(planned["unit"]["action"], "run")
 
     def test_given_a_pass_on_the_same_tree_when_another_branch_is_planned_then_the_check_runs(self):
-        # main, release/*, master and any other branch: always the full run.
-        for branch in ("main", "master", "release/1.2.0", "feature/x", "renovate/x", "develop-2"):
+        # main, master and any other branch: always the full run (main checks everything after a release's merge).
+        for branch in ("main", "master", "feature/x", "renovate/x", "develop-2", "release/1.2", "release/x",
+                       "release/1.2.0-rc1", "xrelease/1.2.0"):
             with self.subTest(branch=branch):
                 planned = tested_plan({PARENT: [("lint", "success", "jenkins", passed("lint", branch=branch))]},
                                       branch=branch)
                 self.assertEqual(planned["lint"]["action"], "run")
+
+    def test_given_a_pass_on_the_same_tree_when_a_release_branch_is_planned_then_the_check_is_reused(self):
+        # A release branch is cut from develop's head: its push and its release pull request (whose --branch is
+        # the release branch) reuse the passes of the commits of the same tree, as develop's push does.
+        for branch in ("release/1.2.0", "release/2026.12.07"):
+            with self.subTest(branch=branch):
+                planned = tested_plan({PARENT: [("lint", "success", "jenkins", passed("lint"))]}, branch=branch)
+                fingerprint = planned["lint"]["fingerprint"]
+                self.assertEqual(planned["lint"]["action"], "reuse")
+                self.assertEqual(planned["lint"]["reason"],
+                                 f"Passed in Jenkins on 1111111, the same tree (plan {fingerprint})")
+                self.assertEqual(planned["unit"]["action"], "run")
 
     def test_given_a_pass_of_another_plan_when_develop_is_planned_then_the_check_runs(self):
         for description in (passed("lint", library="v0.9.0"), passed("unit"),
@@ -1128,6 +1141,78 @@ def run_shared(*argv, value=None):
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         status = pc.main(list(argv))
     return status, out.getvalue(), err.getvalue()
+
+
+def deploying_docs_catalog():
+    """shared_catalog() with the docs site deploying on a push to main (trigger: branch), as a library's docs do."""
+    value = shared_catalog()
+    value["environments"].append({"id": "site", "name": "Site", "trigger": "branch", "branches": ["main"],
+                                  "agent": "vps"})
+    docs = next(a for a in value["systems"][0]["applications"] if a["id"] == "ygg-lib-docs")
+    docs["environments"] = {"site": {}}
+    return value
+
+
+class DeferredChecksTests(unittest.TestCase):
+    """A check another application of the repository runs on the same commit as a deploy input (a library's
+    coverage, which its docs site deploys from main) is left to it on a push: it would only run twice."""
+
+    def plan(self, job, branch="main", statuses="", flags=("--push",), text=SHARED_FILE, value=None):
+        directory = scratch("ygg-plan-")
+        (directory / "statuses").write_text(statuses, encoding="utf-8", newline="")
+        status, out, err = run_shared("plan", job, str(repo(text)), "--statuses", str(directory / "statuses"),
+                                      "--changed", "-", "--branch", branch, *flags,
+                                      value=deploying_docs_catalog() if value is None else value)
+        self.assertEqual((status, err), (0, ""))
+        return {entry["name"]: entry for entry in json.loads(out)}
+
+    def test_given_a_push_of_the_docs_branch_when_the_library_plans_then_the_docs_input_is_deferred(self):
+        planned = self.plan("ygg-lib")
+        self.assertEqual(planned["coverage"]["action"], "defer")
+        self.assertEqual(planned["coverage"]["reason"],
+                         "left to ygg-lib-docs: it runs it on this commit as a deploy input of a push to main, "
+                         "and posts its status")
+        self.assertEqual(planned["unit"]["action"], "run")
+
+    def test_given_the_docs_job_when_it_deploys_then_it_runs_its_input(self):
+        planned = self.plan("ygg-lib-docs", flags=("--push", "--deploying"))
+        self.assertEqual(planned["coverage"]["action"], "run")
+
+    def test_given_a_pull_request_another_branch_or_no_deploying_sibling_when_planned_then_it_runs(self):
+        self.assertEqual(self.plan("ygg-lib", flags=())["coverage"]["action"], "run")
+        self.assertEqual(self.plan("ygg-lib", branch="develop")["coverage"]["action"], "run")
+        self.assertEqual(self.plan("ygg-lib", value=shared_catalog())["coverage"]["action"], "run")
+
+    def test_given_a_pass_on_the_commit_when_the_library_plans_then_it_is_reused_not_deferred(self):
+        planned = self.plan("ygg-lib", statuses="coverage\tsuccess\tjenkins\tPassed in Jenkins\n")
+        self.assertEqual(planned["coverage"]["action"], "reuse")
+
+    def test_given_a_failure_by_the_docs_job_when_the_library_plans_then_it_stays_deferred_and_unhidden(self):
+        # The docs job went first and failed: the library posts nothing over it, not even a skip's success.
+        text = SHARED_FILE.replace('archive: "coverage/**"}', 'archive: "coverage/**", paths: ["src/**"]}')
+        planned = self.plan("ygg-lib", text=text, statuses="coverage\tfailure\tjenkins\tFailed in Jenkins (exit 1)\n")
+        self.assertEqual(planned["coverage"]["action"], "defer")
+
+    def test_given_the_deferred_checks_when_asked_then_they_name_the_first_deploying_application(self):
+        value = deploying_docs_catalog()
+        entry = pc.entry_for(value, "ygg-lib")
+        config = {"checks": {"unit": {}, "coverage": {}}, "deploy": {"inputs": ["coverage"]}}
+        self.assertEqual(pc.deferred_checks(value, entry, config, "main"), {"coverage": "ygg-lib-docs"})
+        self.assertEqual(pc.deferred_checks(value, entry, config, "develop"), {})
+        self.assertEqual(pc.deferred_checks(value, entry, {"checks": {}}, "main"), {})
+        # The docs job itself is never its own sibling.
+        self.assertEqual(pc.deferred_checks(value, pc.entry_for(value, "ygg-lib-docs"), config, "main"), {})
+
+
+class FailFastSettingTests(unittest.TestCase):
+    def test_given_failfast_when_loaded_then_it_is_a_setting_of_the_file(self):
+        self.assertIs(parsed("failFast: false\n")["failFast"], False)
+        self.assertIs(parsed("failFast: true\n")["failFast"], True)
+
+    def test_given_a_failfast_that_is_not_a_bool_when_loaded_then_it_is_an_error(self):
+        with self.assertRaises(pc.ConfigError) as caught:
+            parsed('failFast: "no"\n')
+        self.assertEqual(caught.exception.errors, ["failFast: true or false"])
 
 
 class OwnChecksTests(unittest.TestCase):

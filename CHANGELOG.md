@@ -7,6 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **A release no longer checks again the code `develop` checked.** A release branch is cut from `develop`'s head,
+  so its push and its release pull request now reuse the passes of the commits of the same tree, as the push to
+  `develop` does since 0.17.0 (`Passed in Jenkins on <short hash>, the same tree`), and only their `deploy.inputs`
+  run. A `release/*` push that no environment deploys runs no check at all. `main` still runs every check after a
+  release's merge. See [docs/catalog.md](docs/catalog.md#which-checks-run).
+- **The builds of one commit take turns.** The push to `develop` of a merge, the release branch cut from it and its
+  release pull request used to start within seconds of each other and each run every check, none seeing the others'
+  results (a library's 2026.12.07 release ran its checks three times on one commit). Each build now plans and runs
+  its checks under a lock of its own commit (`checks-<repository>-<commit>`), holding no executor while it waits, so
+  it reuses what the build before it posted.
+- **A library's `coverage` runs once on `main`, not twice.** Its job and its docs site's both ran it on the same
+  commit; the library's job now leaves a check that another application of the repository runs as a deploy input on
+  a push of the same branch to that job (`plan`'s new `defer` action, `--push`), which posts its status.
+- **A build stops at its first failure.** A check that fails stops the build's other checks, running or still
+  waiting for a slot, each posting `Stopped: another check failed first` (a failure: never reused, run again by
+  the next build), and a failed branch policy runs no check; the ci agent's slots go to the next build at once.
+  `failFast: false` in `yggdrasil.yml`, or **Build with Parameters → `ALL_CHECKS`** for one build, runs every check
+  to its end as before. A check stopped by a newer push or by hand now says so too, instead of staying pending.
+  See [docs/catalog.md](docs/catalog.md#repository-pipeline-file).
+
 ## [0.18.0] - 2026-12-10
 
 ### Added

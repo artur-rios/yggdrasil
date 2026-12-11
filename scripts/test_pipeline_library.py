@@ -386,7 +386,7 @@ class PipelineLibraryTests(unittest.TestCase):
         self.assertIn("if (!(target in checkedBranches(ctx.rules)))", body)
         self.assertIn("if (target == 'main' && (env.CHANGE_BRANCH ?: '') ==~ RELEASE_BRANCH)", body)
         body = lib.code[slice(*lib.functions["branchBuild"])]
-        self.assertIn("branch in checkedBranches(ctx.rules) || branch.startsWith('release/')", body)
+        self.assertIn("branch in checkedBranches(ctx.rules) || (branch.startsWith('release/') && targets)", body)
         body = lib.code[slice(*lib.functions["catalogContext"])]
         self.assertIn("rules: repositoryModel(catalog, repo)", body)
 
@@ -739,8 +739,10 @@ class PipelineLibraryTests(unittest.TestCase):
                                         r"error\(\"branch-policy: \$\{printable\(reason\)\}\"\)\s*\}\s*\}\s*\}\s*"
                                         r"return passed")
         self.assertLess(body.index("catch (Exception problem)"), status)
+        # Unless the build stops at its first failure: then a failed branch policy runs no check.
         verify = self.lib.code[slice(*self.lib.functions["verify"])]
-        self.assertRegex(verify, r"if \(!branchPolicy\(ctx, state\)\) \{\s*failed << 'branch-policy'\s*\}\s*"
+        self.assertRegex(verify, r"if \(!branchPolicy\(ctx, state\)\) \{\s*failed << 'branch-policy'\s*"
+                                 r"if \(stopsAtFirstFailure\(state\)\) \{[^}]*return failed\s*\}\s*\}\s*"
                                  r"failed\.addAll\(runChecks\(ctx, state\)\)")
 
     def test_given_warnings_when_the_build_is_marked_unstable_then_the_last_checked_commit_still_counts(self):
@@ -859,13 +861,13 @@ class PipelineLibraryTests(unittest.TestCase):
         lib = self.lib
         code = lib.code
         lock = code.index('lock(resource: "release-${app}")')
-        self.assertTrue(code.startswith("Map state = prepare(ctx, 'pull-request', releasing, releasing)",
-                                        code.index("Map state = prepare(", lock)))
-        self.assertIn("boolean releasing = environments as boolean", code[lock:code.index("Map state = prepare(", lock)])
+        self.assertTrue(code.startswith("state = prepare(ctx, 'pull-request', releasing, releasing)",
+                                        code.index("state = prepare(", lock)))
+        self.assertIn("boolean releasing = environments as boolean", code[lock:code.index("state = prepare(", lock)])
         # Deploying only when a release environment exists: a library or a docs site sharing the repository
         # builds the same release pull request, and must run only its own checks.
         self.assertLess(code.index("List environments = plan.findAll { it.trigger == 'release' }", lock),
-                        code.index("Map state = prepare(", lock))
+                        code.index("state = prepare(", lock))
         body = lib.code[slice(*lib.functions["releasePullRequest"])]
         self.assertIn("List inputs = state.config != null ? deployInputs(state.config) : []", body)
         self.assertRegex(body, r"deployTo\(app, environment, version, state\.sha, false, ctx\.repo, inputs, null, note\)")
@@ -1033,15 +1035,20 @@ class TestedTreeLibraryTests(unittest.TestCase):
     def setUp(self):
         self.lib = library()
 
-    def test_given_a_build_when_read_then_only_a_push_to_develop_counts_a_tested_tree(self):
-        # Never a pull request, a tag, main, master or release/*: those always run their checks.
+    def test_given_a_build_when_read_then_develop_and_the_release_path_count_a_tested_tree(self):
+        # A push to develop or release/*, and a release pull request into main. Never another pull request, a tag,
+        # main or master: those run their checks (main after a release's merge runs every one again).
         body = self.lib.code[slice(*self.lib.functions["reusesTestedTrees"])]
-        self.assertIn("return !env.CHANGE_ID && !env.TAG_NAME && env.BRANCH_NAME == 'develop'", body)
+        self.assertRegex(body, r"if \(env\.TAG_NAME\) \{\s*return false\s*\}")
+        self.assertRegex(body, r"if \(env\.CHANGE_ID\) \{\s*return env\.CHANGE_TARGET == 'main' && "
+                               r"\(env\.CHANGE_BRANCH \?: ''\) ==~ RELEASE_BRANCH\s*\}")
+        self.assertIn("return env.BRANCH_NAME == 'develop' || (env.BRANCH_NAME ?: '') ==~ RELEASE_BRANCH", body)
+        self.assertNotIn("'main'", body.replace("env.CHANGE_TARGET == 'main'", ""))
         callers = {self.lib.function_at(m.start())
                    for m in re.finditer(r"(?<!boolean )\breusesTestedTrees\(\)", self.lib.code)}
         self.assertEqual(callers, {"planChecks"})
         body = self.lib.code[slice(*self.lib.functions["planChecks"])]
-        self.assertIn("\"YGG_TESTED=${mode == 'push' && reusesTestedTrees() ? '1' : ''}\"", body)
+        self.assertIn("\"YGG_TESTED=${reusesTestedTrees() ? '1' : ''}\"", body)
 
     def test_given_a_push_to_develop_when_planned_then_the_parents_of_the_same_tree_are_read_with_the_read_token(self):
         lib = self.lib
@@ -1091,6 +1098,94 @@ class TestedTreeLibraryTests(unittest.TestCase):
                                r"for \(Map check : planned\) \{\s*if \(check\.name in inputs && check\.action != 'run'\) \{\s*"
                                r"check\.action = 'run'")
         self.assertLess(body.index("List planned = parseJson("), body.index("List inputs = deployInputs(state.config)"))
+
+
+class NoRetestLibraryTests(unittest.TestCase):
+    """What keeps one commit from being checked twice: its builds plan and check one at a time (withCommitLock), so
+    each reuses what the one before posted; and a check another job of the repository runs as a deploy input is
+    left to it (plan's defer)."""
+
+    def setUp(self):
+        self.lib = library()
+
+    def test_given_the_commit_lock_when_read_then_it_is_per_repository_and_commit_and_holds_no_executor(self):
+        lib = self.lib
+        body = lib.code[slice(*lib.functions["withCommitLock"])]
+        self.assertIn('lock(resource: "checks-${ctx.repo}-${buildCommit()}") {', body)
+        start, _ = lib.functions["withCommitLock"]
+        self.assertFalse(any(lib.inside(start, [(a, b)]) for _, a, b in lib.node_blocks()))
+        # Never inside a node: a build waiting for another's checks holds no executor.
+        for a, b in lib.call_blocks("withCommitLock"):
+            self.assertFalse(any(na <= a <= nb for _, na, nb in lib.node_blocks()))
+
+    def test_given_each_build_that_checks_when_read_then_it_plans_and_checks_under_the_commit_lock(self):
+        lib = self.lib
+        blocks = lib.call_blocks("withCommitLock")
+        for function, prepared in (("pullRequest", "state = prepare(ctx, 'pull-request', releasing, releasing)"),
+                                   ("pullRequest", "state = prepare(ctx, 'pull-request')\n"),
+                                   ("branchBuild", "state = prepare(ctx, 'push', targets as boolean, false, syncing)")):
+            with self.subTest(prepared=prepared):
+                start, end = lib.functions[function]
+                offset = lib.code.index(prepared, start)
+                self.assertLess(offset, end)
+                self.assertTrue(lib.inside(offset, blocks), f"{prepared} is outside withCommitLock")
+        for call in ("failed = verify(ctx, state)", "failed = runChecks(ctx, state)"):
+            for match in re.finditer(re.escape(call), lib.code):
+                self.assertTrue(lib.inside(match.start(), blocks), f"{call} is outside withCommitLock")
+        # Only the plan and the checks: the deploys, the merge and the release come after the lock.
+        start, end = lib.functions["branchBuild"]
+        self.assertFalse(lib.inside(lib.code.index("deployTo(app, environment", start), blocks))
+        start, end = lib.functions["pullRequest"]
+        self.assertFalse(lib.inside(lib.code.index("releasePullRequest(ctx, state, environments)", start), blocks))
+
+    def test_given_a_deferred_check_when_the_checks_run_then_it_posts_nothing_and_runs_nothing(self):
+        body = self.lib.code[slice(*self.lib.functions["runChecks"])]
+        self.assertRegex(body, r"if \(planned\.action == 'defer'\) \{\s*echo [^\n]*\n\s*continue\s*\}")
+        self.assertLess(body.index("planned.action == 'defer'"), body.index("planned.action != 'run'"))
+        body = self.lib.code[slice(*self.lib.functions["planProblem"])]
+        self.assertIn("check.action in ['run', 'reuse', 'skip', 'defer']", body)
+
+    def test_given_a_push_when_planned_then_plan_is_told_it_is_a_push(self):
+        body = self.lib.code[slice(*self.lib.functions["planChecks"])]
+        self.assertIn("\"YGG_PUSH=${mode == 'push' ? '1' : ''}\"", body)
+        self.assertRegex(body, r'if \[ -n "\$YGG_PUSH" \]; then set -- "\$@" --push; fi')
+        self.assertLess(body.index('--tested "$YGG_TMP/tested"; fi'), body.index('if [ -n "$YGG_PUSH" ]'))
+
+
+class FailFastLibraryTests(unittest.TestCase):
+    """A build stops at its first failure, unless yggdrasil.yml says failFast: false or it is started with
+    ALL_CHECKS: a failed check stops the others (running or waiting for a slot), each saying so on the commit."""
+
+    def setUp(self):
+        self.lib = library()
+
+    def test_given_the_switch_when_read_then_failfast_is_on_unless_the_file_or_the_build_turns_it_off(self):
+        body = self.lib.code[slice(*self.lib.functions["stopsAtFirstFailure"])]
+        self.assertIn("return !(params.ALL_CHECKS as boolean) && state.config?.failFast != false", body)
+        body = self.lib.code[slice(*self.lib.functions["call"])]
+        self.assertIn("booleanParam(name: 'ALL_CHECKS', defaultValue: false,", body)
+
+    def test_given_failfast_when_a_check_fails_then_its_branch_fails_and_parallel_stops_the_others(self):
+        body = self.lib.code[slice(*self.lib.functions["runChecks"])]
+        self.assertIn("boolean failFast = stopsAtFirstFailure(state)", body)
+        self.assertRegex(body, r"if \(!runCheck\(ctx, state, planned\)\) \{\s*failed << planned\.name\s*"
+                               r"if \(failFast\) \{\s*(//[^\n]*\n\s*)*error\(")
+        self.assertRegex(body, r"if \(failFast\) \{\s*branches\.failFast = true\s*\}\s*try \{\s*parallel branches")
+        # The stop failFast made is the build's own; any other stop (a newer push, an abort) goes on.
+        self.assertRegex(body, r"catch \(FlowInterruptedException interruption\) \{\s*(//[^\n]*\n\s*)*"
+                               r"if \(!failed \|\| !stoppedByFailFast\(interruption\)\) \{\s*throw interruption")
+        self.assertRegex(body, r"catch \(Exception failure\) \{\s*if \(!failed\) \{\s*throw failure")
+
+    def test_given_a_stopped_check_when_read_then_it_says_so_on_the_commit_and_is_never_left_pending(self):
+        body = self.lib.code[slice(*self.lib.functions["runCheck"])]
+        stopped = body.index("catch (FlowInterruptedException interruption)")
+        self.assertRegex(body[stopped:], r"^catch \(FlowInterruptedException interruption\) \{\s*(//[^\n]*\n\s*)*"
+                                         r"reportStatus\(ctx\.repo, state\.sha, 'failure', check\.name,")
+        self.assertIn("'Stopped: another check failed first' : 'Stopped before it finished'", body)
+        self.assertRegex(body[stopped:], r"'Stopped before it finished'\)\s*throw interruption")
+        # Posted from the controller, after the node: the write credential never reaches an agent.
+        self.assertFalse(any(na <= body.index("Stopped before") + self.lib.functions["runCheck"][0] <= nb
+                             for _, na, nb in self.lib.node_blocks()))
 
 
 class CiCapacityLibraryTests(unittest.TestCase):
@@ -1160,8 +1255,10 @@ class CiCapacityLibraryTests(unittest.TestCase):
         # sync (only the deciding entry syncs). A push it deploys still reads the file and runs deploy.inputs.
         body = self.lib.code[slice(*self.lib.functions["branchBuild"])]
         guard = body.index("if (!deployToParameter && checked && (targets || !leavesToDecidingEntry(ctx))) {")
-        self.assertLess(guard, body.index("Map state = prepare(ctx, 'push'"))
-        self.assertIn("boolean checked = branch in checkedBranches(ctx.rules) || branch.startsWith('release/')", body)
+        self.assertLess(guard, body.index("state = prepare(ctx, 'push'"))
+        # A release branch is checked only when it deploys: its release pull request reuses develop's results.
+        self.assertIn("boolean checked = branch in checkedBranches(ctx.rules) || (branch.startsWith('release/') && targets)",
+                      body)
 
     def test_given_the_job_context_when_read_then_it_knows_the_deciding_entry_and_its_own_checks(self):
         body = self.lib.code[slice(*self.lib.functions["catalogContext"])]

@@ -22,13 +22,17 @@
 //                            -> Branch policy (scripts/branch-policy.sh, then the file's branchPolicy)
 //                               and Checks (each planned check in parallel on the ci agent, once it has
 //                               one of the ci-check slots: runCheck), each reported as a commit status;
-//                               the build fails once all have reported if any failed. Into develop on
+//                               the first that fails stops the others and fails the build (failFast:
+//                               stopsAtFirstFailure; yggdrasil.yml's `failFast: false` or ALL_CHECKS runs
+//                               them all to their end, and the build fails once all have reported). Into develop on
 //                               Forgejo with a GitHub mirror, the entry's actionsChecks are then copied
 //                               from GitHub Actions (see copyActionsChecks). Nothing at all for a job
 //                               that leaves its repository to the deciding entry's (a library's docs
 //                               site: leavesToDecidingEntry)
 //   PR release/x.y.z -> main -> (with yggdrasil.yml: branch policy and checks first, under the same
-//                               per-repository lock) wait for the entry's actionsChecks on GitHub Actions
+//                               per-repository lock; a release branch is cut from develop's head, so its
+//                               checks are reused from the commits of the same tree: reusesTestedTrees,
+//                               and only deploy.inputs run) wait for the entry's actionsChecks on GitHub Actions
 //                               (the skip when they don't finish: "GitHub Actions checks didn't finish.
 //                               Deploy without them?", recorded in the log, the build's description and
 //                               the deploy/<environment> descriptions, and the release then goes out on
@@ -61,13 +65,18 @@
 //   the release-resume job   -> the same for a tag that exists already: a release that failed after its
 //                               merge, the GitHub copy of a release published after the skip, a push of
 //                               packages that stopped half way (releaseResume)
-//   push to develop, main or release/* (and master, under the basic rules), with yggdrasil.yml
+//   push to develop or main (and master, under the basic rules), and to release/* when an environment
+//   deploys it, with yggdrasil.yml
 //                            -> the checks, then the branch's deploys only if every check passed; a
 //                               check named in deploy.inputs hands its archive to the image build. On
-//                               develop alone, a check that passed under the same plan on a parent with
-//                               the same tree (the head of the pull request the push merged) is reused,
-//                               not run: "Passed in Jenkins on <short hash>, the same tree"
-//                               (reusesTestedTrees). On main, before the deploys, the job that syncs (yggdrasil.yml's sync, the
+//                               develop and release/*, a check that passed under the same plan on a parent
+//                               with the same tree (the head of the pull request the push merged) is
+//                               reused, not run: "Passed in Jenkins on <short hash>, the same tree"
+//                               (reusesTestedTrees). A check that another application of the repository
+//                               runs as a deploy input on a push of the same branch (a library's coverage,
+//                               which its docs site deploys from main) is left to that job (plan's
+//                               `defer`). The builds of one commit plan and check one at a time
+//                               (withCommitLock), so each reuses what the one before posted. On main, before the deploys, the job that syncs (yggdrasil.yml's sync, the
 //                               repository's deciding entry) copies its files into another repository of
 //                               the catalog and pushes them to its main (syncRepository)
 //   branch pushed            -> every environment with trigger: branch whose `branches` glob matches
@@ -289,6 +298,8 @@ def call(Map config = [:]) {
     parameters([
       choice(name: 'DEPLOY_TO', choices: [''] + byHand,
              description: 'Deploy this branch to an environment with trigger: manual or branch, and leave it running if it is on demand. Empty: only what the branch triggers.'),
+      booleanParam(name: 'ALL_CHECKS', defaultValue: false,
+                   description: 'Run every check to its end even when one fails (the build stops at the first failure otherwise, unless yggdrasil.yml says failFast: false).'),
     ]),
   ])
 
@@ -372,13 +383,17 @@ void pullRequest(Map ctx, List plan, boolean releaseArtifacts) {
       // deploy.inputs, whose archives are stashed. The other jobs of the repository (a library, a docs site
       // without a release environment) build the same pull request with their own checks alone.
       boolean releasing = environments as boolean
-      Map state = prepare(ctx, 'pull-request', releasing, releasing)
-      if (state.config != null) {
-        List failed = verify(ctx, state)
-        if (failed) {
-          error releasing ? "Not releasing: ${failed.join(', ')} failed."
-                          : "Failed: ${failed.join(', ')}."
+      Map state = null
+      List failed = []
+      withCommitLock(ctx) {
+        state = prepare(ctx, 'pull-request', releasing, releasing)
+        if (state.config != null) {
+          failed = verify(ctx, state)
         }
+      }
+      if (failed) {
+        error releasing ? "Not releasing: ${failed.join(', ')} failed."
+                        : "Failed: ${failed.join(', ')}."
       }
       if (ctx.forge.type == 'github' && state.config == null) {
         // A GitHub installation's repository without yggdrasil.yml releases exactly as it always did.
@@ -393,12 +408,18 @@ void pullRequest(Map ctx, List plan, boolean releaseArtifacts) {
     echo "Nothing to deploy for a pull request from ${printable(env.CHANGE_BRANCH)} into ${printable(target)}."
     return
   }
-  Map state = prepare(ctx, 'pull-request')
+  Map state = null
+  List failed = []
+  withCommitLock(ctx) {
+    state = prepare(ctx, 'pull-request')
+    if (state.config != null) {
+      failed = verify(ctx, state)
+    }
+  }
   if (state.config == null) {
     echo "Nothing to deploy for a pull request from ${printable(env.CHANGE_BRANCH)} into ${target} (no yggdrasil.yml: no branch policy, no checks)."
     return
   }
-  List failed = verify(ctx, state)
   if (failed) {
     // GitHub Actions is not waited for: the pull request cannot be merged anyway, and the next push
     // starts a new build.
@@ -410,14 +431,37 @@ void pullRequest(Map ctx, List plan, boolean releaseArtifacts) {
 }
 
 // The branch policy, then the checks, each reported as it finishes. Returns the contexts that
-// failed (branch-policy and check names), after all of them have reported.
+// failed (branch-policy and check names). When the build stops at the first failure (stopsAtFirstFailure),
+// a failed branch policy runs no check at all: the pull request cannot be merged anyway.
 List verify(Map ctx, Map state) {
   List failed = []
   if (!branchPolicy(ctx, state)) {
     failed << 'branch-policy'
+    if (stopsAtFirstFailure(state)) {
+      echo 'The branch policy failed, so no check runs (failFast; Build with Parameters, ALL_CHECKS, runs them anyway).'
+      return failed
+    }
   }
   failed.addAll(runChecks(ctx, state))
   return failed
+}
+
+// Whether a build stops at its first failure: a failed check stops the checks still running or waiting for a
+// slot (runChecks), and a failed branch policy runs none (verify). On unless the repository's yggdrasil.yml
+// says `failFast: false`, or the build was started by hand with ALL_CHECKS, to see every result at once.
+boolean stopsAtFirstFailure(Map state) {
+  return !(params.ALL_CHECKS as boolean) && state.config?.failFast != false
+}
+
+// The checks of one commit, by one build at a time, whatever job or branch builds it: the push to develop of
+// a merge, the push of the release branch cut from it and its release pull request start within seconds of
+// each other, as do a library's job and its docs site's on main. Each one plans after the one before has
+// posted its results, so it reuses them instead of running every check again. Holds no executor while it
+// waits (outside node()), and only around the plan and the checks: never a deploy, a merge or a release.
+def withCommitLock(Map ctx, Closure body) {
+  lock(resource: "checks-${ctx.repo}-${buildCommit()}") {
+    body()
+  }
 }
 
 // ---- Pushes ----
@@ -440,12 +484,21 @@ void branchBuild(Map ctx, List plan) {
   // "Build with Parameters" deploys without checks, as it always did. A job that leaves its repository to the
   // deciding entry (leavesToDecidingEntry) has nothing to check on a push that deploys nothing: no checks of
   // its own, and it never syncs (only the deciding entry does).
-  boolean checked = branch in checkedBranches(ctx.rules) || branch.startsWith('release/')
+  // A release branch is cut from develop's head, whose checks ran on its pull request and push: its push is
+  // checked only when it deploys somewhere (an environment whose `branches` match release/*), and its release
+  // pull request reuses those results (reusesTestedTrees).
+  boolean checked = branch in checkedBranches(ctx.rules) || (branch.startsWith('release/') && targets)
   if (!deployToParameter && checked && (targets || !leavesToDecidingEntry(ctx))) {
-    Map state = prepare(ctx, 'push', targets as boolean, false, syncing)
+    Map state = null
+    List failed = []
+    withCommitLock(ctx) {
+      state = prepare(ctx, 'push', targets as boolean, false, syncing)
+      if (state.config != null) {
+        failed = runChecks(ctx, state)
+      }
+    }
     checkedSha = state.sha
     if (state.config != null) {
-      List failed = runChecks(ctx, state)
       if (failed) {
         error "Failed: ${failed.join(', ')}. Nothing is deployed."
       }
@@ -638,7 +691,7 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
   withEnv(["YGG_REPO=${ctx.repo}", "YGG_SHA=${state.sha}", "YGG_DIFF_MODE=${diffMode}", "YGG_DIFF_BASE=${diffBase}",
            "YGG_BRANCH=${branch}", "YGG_DEPLOYING=${deploying ? '1' : ''}", "YGG_RELEASING=${releasing ? '1' : ''}",
            "YGG_SYNCING=${syncing ? '1' : ''}", "YGG_LIBRARY=${libraryVersion()}",
-           "YGG_TESTED=${mode == 'push' && reusesTestedTrees() ? '1' : ''}"]) {
+           "YGG_TESTED=${reusesTestedTrees() ? '1' : ''}", "YGG_PUSH=${mode == 'push' ? '1' : ''}"]) {
     withForgeToken('read') {
       // Without the statuses nothing is reused: every check runs, which is the safe way to be wrong. On a push to
       // develop, the statuses of the commit's parents whose tree is the commit's own too (a merge's second parent
@@ -684,6 +737,7 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
       if [ -n "$YGG_DEPLOYING" ]; then set -- "$@" --deploying; fi
       if [ -n "$YGG_RELEASING" ]; then set -- "$@" --release; fi
       if [ -n "$YGG_SYNCING" ]; then set -- "$@" --syncing; fi
+      if [ -n "$YGG_PUSH" ]; then set -- "$@" --push; fi
       python3 yggdrasil/scripts/pipeline_config.py plan "$YGG_JOB" app --statuses "$YGG_TMP/statuses" \\
         --changed "$changed" --branch "$YGG_BRANCH" --library "$YGG_LIBRARY" "$@" >"$YGG_TMP/plan.json"
     ''', returnStatus: true)
@@ -748,15 +802,23 @@ String lastCheckedCommit() {
 }
 
 // Whether this build's plan counts the passes of a commit with the same tree as its own (pipeline_config.py plan
-// --tested): a push to develop, nothing else. The merge of a pull request that was up to date has the tree of the
-// pull request's head, whose checks just passed; on develop, a pass of the same plan on that tree is reused
-// ("Passed in Jenkins on <short hash>, the same tree"). Never a pull request, a tag, main, master or release/*:
-// what goes to production, and what a release is cut from, always runs every check. Nothing else of the build
-// changes: deploy.inputs and sync.inputs still run (their archives are needed), the deploys follow, and a reused
-// check, which runs nothing, collects no junit or archive in this build (they are in the pull request's build)
-// and keeps nothing in the package cache.
+// --tested): a push to develop, a release pull request, and the push of a release branch (checked only when it
+// deploys). The merge of a pull request that was up to date has the tree of the pull request's head, whose checks
+// just passed; a release branch is cut from develop's head, the same commit. A pass of the same plan on that tree
+// is reused ("Passed in Jenkins on <short hash>, the same tree"): the code is the code that was checked, and the
+// push to main after the release's merge runs every check again (main is never one of these). Never another pull
+// request (into develop: its checks are what the others reuse) or a tag. Nothing else of the build changes:
+// deploy.inputs and sync.inputs still run (their archives are needed), the deploys follow, and a reused check,
+// which runs nothing, collects no junit or archive in this build (they are in the pull request's build) and keeps
+// nothing in the package cache.
 boolean reusesTestedTrees() {
-  return !env.CHANGE_ID && !env.TAG_NAME && env.BRANCH_NAME == 'develop'
+  if (env.TAG_NAME) {
+    return false
+  }
+  if (env.CHANGE_ID) {
+    return env.CHANGE_TARGET == 'main' && (env.CHANGE_BRANCH ?: '') ==~ RELEASE_BRANCH
+  }
+  return env.BRANCH_NAME == 'develop' || (env.BRANCH_NAME ?: '') ==~ RELEASE_BRANCH
 }
 
 // ---- Branch policy ----
@@ -851,11 +913,17 @@ boolean branchPolicy(Map ctx, Map state) {
 
 // ---- Checks ----
 
-// Stage Checks: every planned check, reused and skipped ones as a success status with the reason,
-// the rest run in parallel, one ci executor each. Returns the names of the checks that failed, once
+// Stage Checks: every planned check, reused and skipped ones as a success status with the reason, deferred
+// ones left alone (another job of the repository runs them on this commit and posts their status: plan's
+// `defer`), the rest run in parallel, one ci executor each. Returns the names of the checks that failed.
+//
+// When the build stops at its first failure (stopsAtFirstFailure), a check that fails fails its parallel branch
+// and parallel's failFast stops the others, running or still waiting for a slot: each posts that it was stopped
+// (runCheck), so none is left pending or reused. Otherwise every check runs to its end and the build fails once
 // all have reported.
 List runChecks(Map ctx, Map state) {
   List failed = []
+  boolean failFast = stopsAtFirstFailure(state)
   stage('Checks') {
     if (!state.plan) {
       echo 'Nothing to check: the catalog entry of this job names no checks, and this build needs no deploy.inputs.'
@@ -864,6 +932,10 @@ List runChecks(Map ctx, Map state) {
     Map branches = [:]
     for (Map check : state.plan) {
       Map planned = check
+      if (planned.action == 'defer') {
+        echo "Check ${planned.name}: ${printable(planned.reason)}"
+        continue
+      }
       if (planned.action != 'run') {
         reportStatus(ctx.repo, state.sha, 'success', planned.name, planned.reason)
         continue
@@ -872,14 +944,39 @@ List runChecks(Map ctx, Map state) {
       branches[planned.name] = {
         if (!runCheck(ctx, state, planned)) {
           failed << planned.name
+          if (failFast) {
+            // Fails this branch, so parallel's failFast stops the other checks.
+            error("${planned.name} failed: the other checks are stopped (failFast)")
+          }
         }
       }
     }
     if (branches) {
-      parallel branches
+      if (failFast) {
+        branches.failFast = true
+      }
+      try {
+        parallel branches
+      } catch (FlowInterruptedException interruption) {
+        // A stop of the whole build (a newer push, someone's abort) goes on; the stop failFast made of the other
+        // checks is this build's own doing, and the failure is already in `failed`.
+        if (!failed || !stoppedByFailFast(interruption)) {
+          throw interruption
+        }
+      } catch (Exception failure) {
+        if (!failed) {
+          throw failure
+        }
+      }
     }
   }
   return failed.sort()
+}
+
+// Whether an interruption is the parallel step's failFast stopping the other branches after one failed.
+@NonCPS
+boolean stoppedByFailFast(FlowInterruptedException interruption) {
+  return interruption.causes.any { it.getClass().simpleName == 'FailFastCause' }
 }
 
 // One check on its own ci executor: scripts/run-check.sh in the check's image, with its allow-listed
@@ -930,6 +1027,10 @@ boolean runCheck(Map ctx, Map state, Map check) {
       }
     }
   } catch (FlowInterruptedException interruption) {
+    // Stopped while running or waiting for its slot: by failFast after another check failed, by a newer push, or
+    // by hand. Said on the commit, so the check is neither left pending nor reused: the next build runs it.
+    reportStatus(ctx.repo, state.sha, 'failure', check.name,
+                 stoppedByFailFast(interruption) ? 'Stopped: another check failed first' : 'Stopped before it finished')
     throw interruption
   } catch (Exception failure) {
     problem = failure.message
@@ -3151,7 +3252,7 @@ String planProblem(List planned, Map entry) {
     if (!(check.name instanceof String) || !(check.name ==~ CHECK_NAME)) {
       return "'${printable(check.name)}' is not a check name"
     }
-    if (!(check.action in ['run', 'reuse', 'skip'])) {
+    if (!(check.action in ['run', 'reuse', 'skip', 'defer'])) {
       return "${check.name}: unknown action '${printable(check.action)}'"
     }
     if (!(check.image instanceof String) || !(check.image ==~ IMAGE)) {
