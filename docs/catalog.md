@@ -249,9 +249,10 @@ every check to its end and fails the build once all have reported, which shows e
 build at the cost of the slots the other checks keep. **Build with Parameters → `ALL_CHECKS`** does the same for
 one build. A stopped check is a failure: it is never reused, and the next build runs it.
 
-**List the checks cheapest first.** A build's checks ask for a slot of the ci agent in the file's order, so with
-`failFast` the quick ones (lint, analyze, a drift check) report first and a common mistake stops the build within
-minutes, before a long build or end-to-end run has taken a slot. The order changes nothing else.
+**List the checks cheapest first.** A build's checks ask for a slot of the ci agent in the order of the catalog
+entry's `checks` (catalog.yaml), so with `failFast` the quick ones (lint, analyze, a drift check) report first and a
+common mistake stops the build within minutes, before a long build or end-to-end run has taken a slot. The order
+changes nothing else: not which checks are required, nor how they are reused.
 
 **CPUs.** A check may use the ci agent's `YGG_CHECK_CPUS` (6 by default, the `ci` user's whole share:
 [cli.md](cli.md#build-agents)), as `docker run --cpus`. Cargo, the JVM (so Gradle), .NET and Go size themselves
