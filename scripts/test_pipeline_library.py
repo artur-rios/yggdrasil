@@ -1000,9 +1000,9 @@ class ToolchainCacheLibraryTests(unittest.TestCase):
     def test_given_a_check_when_read_then_run_check_gets_the_agents_toolchain_cache_when_it_has_one(self):
         body = self.lib.code[slice(*self.lib.functions["runCheck"])]
         self.assertIn('if [ -n "${YGG_TOOLCHAIN_CACHE:-}" ]; then\n'
-                      '                  set -- "$@" --toolchains "$YGG_TOOLCHAIN_CACHE" --scope "$YGG_CHECK_SCOPE"\n'
-                      '                  if [ -n "$YGG_CHECK_PROMOTE" ]; then set -- "$@" --promote; fi\n'
-                      '                fi', body)
+                      '                      set -- "$@" --toolchains "$YGG_TOOLCHAIN_CACHE" --scope "$YGG_CHECK_SCOPE"\n'
+                      '                      if [ -n "$YGG_CHECK_PROMOTE" ]; then set -- "$@" --promote; fi\n'
+                      '                    fi', body)
         call = body.index('bash yggdrasil/scripts/run-check.sh "$YGG_CHECK_NAME"')
         self.assertLess(body.index("--toolchains"), call)
         self.assertIn('"$WORKSPACE/app" "$@"', body[call:])
@@ -1218,6 +1218,46 @@ class FailFastLibraryTests(unittest.TestCase):
         # Posted from the controller, after the node: the write credential never reaches an agent.
         self.assertFalse(any(na <= body.index("Stopped before") + self.lib.functions["runCheck"][0] <= nb
                              for _, na, nb in self.lib.node_blocks()))
+
+
+class CheckTimeLimitLibraryTests(unittest.TestCase):
+    """A check that writes nothing for its quiet limit (30 minutes unless yggdrasil.yml's quietTimeout says), or runs
+    past its timeout, is stopped and fails with a status that says which; any other stop goes on as before."""
+
+    def setUp(self):
+        self.lib = library()
+
+    def body(self, name):
+        return self.lib.code[slice(*self.lib.functions[name])]
+
+    def test_given_the_default_when_read_then_a_check_may_be_quiet_for_thirty_minutes(self):
+        self.assertIn("@Field static final int CHECK_QUIET_MINUTES = 30", self.lib.code)
+
+    def test_given_a_check_when_run_then_its_command_runs_under_its_limits(self):
+        body = self.body("runCheck")
+        self.assertRegex(body, r"long started = System\.currentTimeMillis\(\)\s*try \{\s*withCheckLimits\(check\) \{\s*"
+                               r"code = sh\(script: '''")
+        limits = self.body("withCheckLimits")
+        self.assertIn("int quiet = (check.quietTimeout ?: CHECK_QUIET_MINUTES) as int", limits)
+        self.assertIn("timeout(time: quiet, unit: 'MINUTES', activity: true) {", limits)
+        self.assertRegex(limits, r"if \(check\.timeout\) \{\s*timeout\(time: check\.timeout as int, unit: 'MINUTES'\) \{"
+                                 r"\s*quietly\(\)")
+
+    def test_given_a_stop_that_is_not_its_own_limit_when_caught_then_it_goes_on(self):
+        body = self.body("runCheck")
+        self.assertRegex(body, r"catch \(FlowInterruptedException limit\) \{\s*timedOut = checkTimedOut\(check, limit, "
+                               r"started\)\s*if \(timedOut == null\) \{\s*throw limit")
+        timed = self.body("checkTimedOut")
+        self.assertRegex(timed, r"if \(!exceededTimeout\(interruption\)\) \{\s*return null")
+        # The build's own four hours are a timeout too: a limit is the check's only once it has run that long.
+        self.assertIn("return minutes >= quiet ? \"Timed out: no output for ${quiet} minutes\" : null", timed)
+        self.assertIn("\"Timed out: ran past its ${check.timeout}-minute timeout\"", timed)
+        self.assertIn("it.getClass().simpleName == 'ExceededTimeout'", self.body("exceededTimeout"))
+
+    def test_given_a_check_its_limit_stopped_when_reported_then_it_fails_with_the_limits_words(self):
+        body = self.body("runCheck")
+        self.assertIn("boolean passed = code == 0 && problem == null && timedOut == null", body)
+        self.assertRegex(body, r": timedOut != null \? timedOut\s*: problem != null")
 
 
 class BuildNoticeLibraryTests(unittest.TestCase):

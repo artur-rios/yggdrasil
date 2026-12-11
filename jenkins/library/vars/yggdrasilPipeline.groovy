@@ -167,6 +167,11 @@ import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
 // The label of the lockable resources a check takes one of before it asks for a ci executor (runCheck):
 // how many checks run at once (platform/jenkins/controller/casc.yaml declares them, four).
 @Field static final String CI_CHECK_SLOTS = 'ci-check'
+// How long a check may go without writing a line to its log before it is stopped and fails, unless yggdrasil.yml's
+// quietTimeout says otherwise (runCheck). A hung check would otherwise keep its slot until the build's four hours
+// run out. Thirty minutes: an API's test shards run in the background and print nothing until they end, which has
+// taken nineteen minutes on a busy agent.
+@Field static final int CHECK_QUIET_MINUTES = 30
 // A tag of a release (v1.4.0, 1.4.0, or <package>@<version> for a library that versions each of its packages
 // apart: ArturRios.Data.Sqlite@3.1.0), before it reaches git or the forge. `@` never first: git refuses a ref
 // named `@`, and a tag must start with a letter or digit like every name the pipeline takes.
@@ -1103,6 +1108,7 @@ boolean stoppedByFailFast(FlowInterruptedException interruption) {
 boolean runCheck(Map ctx, Map state, Map check) {
   int code = -1
   String problem = null
+  String timedOut = null
   try {
     lock(label: CI_CHECK_SLOTS, quantity: 1) {
       // Posted with the slot in hand and before the node, from the controller: from here the status's time is
@@ -1120,19 +1126,30 @@ boolean runCheck(Map ctx, Map state, Map check) {
               // none): only a check and the branch policy are given it, never a release step. A check also gets its
               // repository's package cache (--scope), and keeps what it downloaded there only on a push to a
               // protected branch (--promote, keepsPackages). The CPUs it may use are the ci agent's YGG_CHECK_CPUS
-              // (scripts/agent.sh: the ci user's share unless agent.env says otherwise), --cpus.
-              code = sh(script: '''
-                set --
-                if [ -n "$YGG_CHECK_DOCKER" ]; then set -- "$@" --docker; fi
-                if [ -n "$YGG_CHECK_ENV_FILE" ]; then set -- "$@" --env-file "$YGG_CHECK_ENV_FILE"; fi
-                if [ -n "${YGG_CHECK_CPUS:-}" ]; then set -- "$@" --cpus "$YGG_CHECK_CPUS"; fi
-                if [ -n "${YGG_TOOLCHAIN_CACHE:-}" ]; then
-                  set -- "$@" --toolchains "$YGG_TOOLCHAIN_CACHE" --scope "$YGG_CHECK_SCOPE"
-                  if [ -n "$YGG_CHECK_PROMOTE" ]; then set -- "$@" --promote; fi
-                fi
-                bash yggdrasil/scripts/run-check.sh "$YGG_CHECK_NAME" "$YGG_CHECK_IMAGE" "$WORKSPACE/app" "$@" \\
-                  -- sh -c "$YGG_CHECK_RUN"
-              ''', returnStatus: true)
+              // (scripts/agent.sh: the ci user's share unless agent.env says otherwise), --cpus. Its time limits
+              // (withCheckLimits) stop it, and run-check.sh stops its container, when it hangs.
+              long started = System.currentTimeMillis()
+              try {
+                withCheckLimits(check) {
+                  code = sh(script: '''
+                    set --
+                    if [ -n "$YGG_CHECK_DOCKER" ]; then set -- "$@" --docker; fi
+                    if [ -n "$YGG_CHECK_ENV_FILE" ]; then set -- "$@" --env-file "$YGG_CHECK_ENV_FILE"; fi
+                    if [ -n "${YGG_CHECK_CPUS:-}" ]; then set -- "$@" --cpus "$YGG_CHECK_CPUS"; fi
+                    if [ -n "${YGG_TOOLCHAIN_CACHE:-}" ]; then
+                      set -- "$@" --toolchains "$YGG_TOOLCHAIN_CACHE" --scope "$YGG_CHECK_SCOPE"
+                      if [ -n "$YGG_CHECK_PROMOTE" ]; then set -- "$@" --promote; fi
+                    fi
+                    bash yggdrasil/scripts/run-check.sh "$YGG_CHECK_NAME" "$YGG_CHECK_IMAGE" "$WORKSPACE/app" "$@" \\
+                      -- sh -c "$YGG_CHECK_RUN"
+                  ''', returnStatus: true)
+                }
+              } catch (FlowInterruptedException limit) {
+                timedOut = checkTimedOut(check, limit, started)
+                if (timedOut == null) {
+                  throw limit
+                }
+              }
             }
           }
         } finally {
@@ -1152,9 +1169,10 @@ boolean runCheck(Map ctx, Map state, Map check) {
     problem = failure.message
     echo "Check ${check.name} could not run: ${printable(problem)}"
   }
-  boolean passed = code == 0 && problem == null
+  boolean passed = code == 0 && problem == null && timedOut == null
   // A pass names its plan (pipeline_config.py PASSED): what a later push to develop of the same tree reuses.
   String description = passed ? "Passed in Jenkins (plan ${check.fingerprint})"
+    : timedOut != null ? timedOut
     : problem != null ? "Could not run: ${problem}" : "Failed in Jenkins (exit ${code})"
   reportStatus(ctx.repo, state.sha, passed ? 'success' : 'failure', check.name, description)
   if (!passed) {
@@ -1166,6 +1184,46 @@ boolean runCheck(Map ctx, Map state, Map check) {
     }
   }
   return passed
+}
+
+// The body under a check's time limits: stopped once it has written nothing to the log for its quietTimeout
+// (CHECK_QUIET_MINUTES unless yggdrasil.yml sets one), and once it has run for its timeout when it has one.
+void withCheckLimits(Map check, Closure body) {
+  int quiet = (check.quietTimeout ?: CHECK_QUIET_MINUTES) as int
+  Closure quietly = {
+    timeout(time: quiet, unit: 'MINUTES', activity: true) {
+      body()
+    }
+  }
+  if (check.timeout) {
+    timeout(time: check.timeout as int, unit: 'MINUTES') {
+      quietly()
+    }
+  } else {
+    quietly()
+  }
+}
+
+// The status of a check one of its own limits stopped (withCheckLimits), or null when something else did: failFast,
+// a newer push, a hand, or the build's own four hours, which stop the build and not only the check. A limit is its
+// own only after the check has run that long: a quiet limit fires no sooner than its minutes, an overall one at
+// them.
+String checkTimedOut(Map check, FlowInterruptedException interruption, long started) {
+  if (!exceededTimeout(interruption)) {
+    return null
+  }
+  long minutes = ((System.currentTimeMillis() - started) / 60000L) as long
+  int quiet = (check.quietTimeout ?: CHECK_QUIET_MINUTES) as int
+  if (check.timeout && minutes >= (check.timeout as long)) {
+    return "Timed out: ran past its ${check.timeout}-minute timeout"
+  }
+  return minutes >= quiet ? "Timed out: no output for ${quiet} minutes" : null
+}
+
+// Whether an interruption is a timeout step's.
+@NonCPS
+boolean exceededTimeout(FlowInterruptedException interruption) {
+  return interruption.causes.any { it.getClass().simpleName == 'ExceededTimeout' }
 }
 
 // Whether this build's passing checks keep what they downloaded in their repository's package cache

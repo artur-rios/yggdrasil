@@ -223,6 +223,8 @@ checks:                         # name -> a command run in a container; the name
     paths: ["src/**", "tests/**"]   # run only when a changed file matches (default: always; never empty)
     junit: "**/TestResults/*.xml"   # test results Jenkins collects
     archive: "out/**"               # files kept as the build's artifacts
+    timeout: 45                     # minutes it may run in all (default: no limit of its own)
+    quietTimeout: 40                # minutes it may write nothing to the log (default 30)
 failFast: false                 # run every check to its end when one fails (default true: stop at the first)
 branchPolicy:                   # the branch policy check
   image: alpine/git
@@ -248,6 +250,14 @@ on the commit (`Stopped: another check failed first`); a failed branch policy ru
 every check to its end and fails the build once all have reported, which shows every problem of a big change in one
 build at the cost of the slots the other checks keep. **Build with Parameters → `ALL_CHECKS`** does the same for
 one build. A stopped check is a failure: it is never reused, and the next build runs it.
+
+**Time limits.** A check that writes nothing to its log for 30 minutes is stopped, its container with it, and fails
+with `Timed out: no output for 30 minutes`: a hung step would otherwise keep its ci slot until the build's own four
+hours run out. **`quietTimeout`** changes the 30 for one check, for a step that is quiet longer while working (test
+runs in the background whose logs are printed at the end, say); **`timeout`** stops a check that has run that many
+minutes in all (`Timed out: ran past its 45-minute timeout`), for one that should never take long. Both are whole
+minutes from 1 to 240, count from when its command starts (not its wait for a slot), and leave its plan's fingerprint alone: a pass is
+reused whatever the limits.
 
 **List the checks cheapest first.** A build's checks ask for a slot of the ci agent in the order of the catalog
 entry's `checks` (catalog.yaml), so with `failFast` the quick ones (lint, analyze, a drift check) report first and a

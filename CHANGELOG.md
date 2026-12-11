@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **A hung check is stopped.** A check that writes nothing to its log for 30 minutes is stopped, its container with
+  it, and fails with `Timed out: no output for 30 minutes`; until now only the build's four hours ended it, and it
+  kept its ci slot all that time (chimera's `analyze-and-test` printed its result and then held one for an hour).
+  yggdrasil.yml's `quietTimeout` changes the 30 for a check, and `timeout` limits how long one may run in all. See
+  [docs/catalog.md](docs/catalog.md#repository-pipeline-file). **Upgrading:** nothing to do; a check that is quiet
+  for longer while it works needs a `quietTimeout`.
+
 ### Changed
 
 - **`YGG_CPUS` is documented as a ceiling, not a share.** Up to four checks run at once and each may use all of
