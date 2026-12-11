@@ -15,14 +15,20 @@ checks:
     image: mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
     run: ci/status.sh
     docker: true                         # docker build of status/
+    # Only status/ and the scripts that build it: everything else (scripts/, console/, docs) can't change it.
+    paths: ["status/**", "ci/status.sh", "ci/tools.sh", ".gitattributes"]
   console:                               # the console's format, analysis, tests, web and APK builds (ci.yml: "Console")
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/console.sh
     archive: "console/build/app/outputs/flutter-apk/app-release.apk"   # as the job uploaded it
+    # Only console/ and the scripts that build it. .gitattributes decides the line endings dart format sees.
+    paths: ["console/**", "ci/console.sh", "ci/flutter-env.sh", "ci/android-sdk.sh", ".gitattributes"]
   platform:                              # ShellCheck, the unit suite, the live Docker and Forgejo suites, Compose (ci.yml: "Platform")
     image: python:3.12.15-bookworm@sha256:14a4933e6cef421424f7a66d89a3f4eafcbd0d90e0a822251f298e05132dc735
     run: ci/platform.sh
     docker: true                         # the socket proxies and Forgejo containers
+    # No paths: its unit suite reads files from nearly every part of the repository (the catalog, stacks, platform,
+    # templates, the docs, the status API's sources and fixtures), so almost any change can fail it.
 
 release:
   # release.yml's "Android APK" job, on the release agent from the release's tag. (Its "Tag is on main" job is the
