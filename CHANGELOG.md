@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-11
+
 ### Added
 
 - **A hung check is stopped.** A check that writes nothing to its log for 30 minutes is stopped, its container with
@@ -2091,7 +2093,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/artur-rios/yggdrasil/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...v0.18.0
