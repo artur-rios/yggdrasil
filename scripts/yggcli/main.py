@@ -124,6 +124,14 @@ def run(argv):
         host(command)
     if command == "agent":
         host("agent", args.action, args.user)
+    if command == "cache":
+        if args.action == "ls":
+            host("cache", "ls")
+        if not (args.repository or args.all or args.docker) or (args.repository and args.all):
+            print("ygg cache clear: name one repository, or --all, and/or --docker", file=sys.stderr)
+            return 2
+        host("cache", "clear", *([args.repository] if args.repository else []), *(["--all"] if args.all else []),
+             *(["--docker"] if args.docker else []))
     if command == "backup":
         host("backup", args.action)
     if command == "config":

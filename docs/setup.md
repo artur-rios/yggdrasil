@@ -1880,8 +1880,9 @@ after a day. To look, as the admin: `sudo -u ci du -sh /home/ci/agent/toolchains
 
 What a check downloads itself is kept too, per repository (`scripts/package_cache.py`): pub's packages, Gradle's
 distributions and dependencies, the Android NDK that Gradle installs, NuGet's and npm's packages, the `.deb`
-files `apt-get` fetches, and, for a Rust check that asks for them, Cargo's downloads, sccache's compiled crates,
-cargo-xwin's Windows SDK and rustup's toolchains.
+files `apt-get` fetches, for a Rust check that asks for them, Cargo's downloads, sccache's compiled crates,
+cargo-xwin's Windows SDK and rustup's toolchains, and whatever a check's script downloads by itself into
+`YGG_DOWNLOAD_CACHE`.
 
 - Every check of a repository gets that repository's current **snapshot** as an overlay at `/opt/yggdrasil/cache`,
   with `PUB_CACHE`, `GRADLE_USER_HOME`, `NUGET_PACKAGES` and `npm_config_cache` pointing into it, and `APT_CONFIG`
@@ -1899,6 +1900,15 @@ cargo-xwin's Windows SDK and rustup's toolchains.
 
   Each check sees its own copy of the snapshot, so several sccache servers never share a directory (sccache's local
   cache supports one at a time). mosaic-ui's `ci/lib/rust.sh` (`rust_cache`) is the example.
+- **Downloads**: `YGG_DOWNLOAD_CACHE` is `/opt/yggdrasil/cache/downloads`, for what a check's script fetches by
+  itself (a JDK, a browser, a tool's release binary, a CEF build). The script keeps the file there under a name
+  that says its version, and checks it against its pinned checksum **every time** before it uses it, as it did
+  after downloading: a cached file is trusted no more than a downloaded one.
+- **The same path on every branch**: a check with a package cache and without `docker: true` sees its checkout at
+  `/workspace`, not at the agent's workspace path, which differs per branch and per executor. A compiler cache
+  keys on absolute paths (sccache hashes them, and `OUT_DIR`), so without this a pull request's build would never
+  hit what `develop`'s kept. A `docker: true` check still sees its checkout at the host path: the containers it
+  starts and the images it builds take host paths, which the engine resolves.
 - What the check writes there is its own and is thrown away, **unless the build is a push to `develop`, `main` or
   `master` and the check passed**. Then what it added becomes the repository's next snapshot: hard links to the last
   one plus the new files, so a snapshot costs links, not a copy. A check that only rewrote files (a lock, an index)
@@ -1934,9 +1944,24 @@ sites' images), whose layers the engine's build cache already keeps.
 is about the size of what was downloaded (a Rust repository's crates, a few hundred MB; cargo-xwin's SDK and a
 rustup toolchain, a GB or two). A snapshot that was replaced is kept for a day (a check may still read it), then removed.
 Every 30 days a repository's cache starts over from nothing, so packages nothing uses any more go. A repository
-whose checks have not run for 30 days loses its cache. To look, as the admin:
-`sudo -u ci du -sh /home/ci/agent/toolchains/packages/*`. To empty one, remove its directory while none of its checks
-runs.
+whose checks have not run for 30 days loses its cache.
+
+**Looking and clearing**, as the admin ([cli.md, Caches](cli.md#caches)):
+
+```bash
+ygg cache ls                         # every repository's cache: size, age, last use; the SDKs; the engine's disk use
+ygg cache clear mosaic-ui            # its next check starts from an empty package cache
+ygg cache clear --all                # every repository's
+ygg cache clear --docker             # the engine's whole build cache (docker build steps' layers)
+```
+
+From Jenkins, **Build with Parameters → `CLEAR_CACHE`** empties the repository's package cache before that build's
+checks run (it clears nothing when the build has no check to run).
+
+`clear` is safe while checks run: it retires the current snapshot the way the 30-day reset does, so a running check
+keeps the one it started from (removed a day later), and the next one starts empty. The cache fills again from the
+next passing check of a push to `develop` or `main`. Clear it when a cached package or compiler output is suspected
+of breaking a build, or to win back disk.
 
 ### GitHub Actions and the skip
 

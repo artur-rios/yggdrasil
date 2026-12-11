@@ -2,7 +2,7 @@
 # Runs one check of a repository's pipeline in a container, on a Jenkins build agent. The pipeline library
 # calls it for each planned check, for the release build and for packing NuGet packages.
 #
-#     scripts/run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>]
+#     scripts/run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>] [--cpus <n>]
 #                          [--toolchains <cache> [--checkout <dir>] [--scope <repository> [--promote]]]
 #                          -- <command...>
 #
@@ -19,6 +19,12 @@
 #   --env-file  a file of NAME=value lines (the credentials the pipeline bound, written 600 by the library).
 #               Handed to docker as a file, so no value is ever on a command line or in the process list,
 #               and this script never reads or prints it.
+#   --cpus      the CPUs the check may use (a whole number): `docker run --cpus`, so a tool that sizes itself from
+#               the CPUs its process may use (Cargo and rustc, the JVM and so Gradle, .NET, Go) starts that many
+#               jobs, not one per host CPU; and YGG_CPUS=<n> and PYTEST_XDIST_AUTO_NUM_WORKERS=<n> for those that
+#               count the host's (nproc, Python, Dart, Playwright, Jest): a check's script passes YGG_CPUS to them
+#               (`flutter test --concurrency`, `--workers`, `-j`). The pipeline library passes the ci agent's
+#               YGG_CHECK_CPUS (scripts/agent.sh) for a check, never for a release step.
 #   --toolchains  the ci agent's toolchain cache ($YGG_TOOLCHAIN_CACHE; scripts/toolchains.sh has the whole story):
 #               when the checkout pins a Flutter SDK (FLUTTER_VERSION and FLUTTER_SHA256 in ci/flutter-env.sh or
 #               ci/pins.sh), it is fetched into the cache once, and the check gets it as a copy-on-write overlay at
@@ -31,9 +37,12 @@
 #   --scope     with --toolchains: the repository's own package cache (scripts/package_cache.py has the whole
 #               story). The check gets its current snapshot as an overlay at /opt/yggdrasil/cache, with PUB_CACHE,
 #               GRADLE_USER_HOME, NUGET_PACKAGES, npm_config_cache and APT_CONFIG pointing into it (and, for a
-#               Rust check's script to use, YGG_CARGO_CACHE, SCCACHE_DIR, XWIN_CACHE_DIR and YGG_RUSTUP_CACHE),
+#               Rust check's script to use, YGG_CARGO_CACHE, SCCACHE_DIR, XWIN_CACHE_DIR and YGG_RUSTUP_CACHE, and
+#               YGG_DOWNLOAD_CACHE for what its script downloads itself),
 #               and, when its image has an ANDROID_HOME, the snapshot's android-ndk/ as an overlay at
-#               $ANDROID_HOME/ndk. What the check writes there is thrown away, unless:
+#               $ANDROID_HOME/ndk. Without --docker it sees its workspace at /workspace (CHECK_DIR, below), the same
+#               path in every build, so a compiler cache's keys are the same on every branch. What the check
+#               writes in the cache is thrown away, unless:
 #   --promote   the check passed: what it added to the cache becomes the repository's next snapshot. The pipeline
 #               library asks for it on a push to develop, main or master only, never for a pull request.
 #   command     what the container runs; everything after `--`.
@@ -116,7 +125,7 @@ fi
 set -euo pipefail
 
 usage() {
-  echo "usage: run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>] [--toolchains <cache> [--checkout <dir>] [--scope <repository> [--promote]]] -- <command...>" >&2
+  echo "usage: run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>] [--cpus <n>] [--toolchains <cache> [--checkout <dir>] [--scope <repository> [--promote]]] -- <command...>" >&2
   exit 2
 }
 die_usage() { echo "run-check.sh: $*" >&2; usage; }
@@ -133,6 +142,7 @@ toolchains=""
 checkout=""
 scope=""
 promote=false
+cpus=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --docker) with_docker=true; shift ;;
@@ -149,6 +159,9 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && "$2" != "--" ]] || die_usage "--scope needs a repository"
       scope=$2; shift 2 ;;
     --promote) promote=true; shift ;;
+    --cpus)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]{0,2}$ ]] || die_usage "--cpus needs a whole number of CPUs, 1 to 999"
+      cpus=$2; shift 2 ;;
     --) shift; break ;;
     *) die_usage "unknown option '$1'" ;;
   esac
@@ -168,10 +181,22 @@ checkout=${checkout:-$workspace}
 [[ "$checkout" == "$workspace" || ( "$checkout" == "$workspace"/* && "$checkout" != *..* ) ]] \
   || die_usage "the checkout '$checkout' is not in the workspace '$workspace'"
 
+# Where the container sees the workspace. A check with a package cache (--scope) that does not hold the engine sees
+# it at CHECK_DIR, the same path in every build, whatever its branch: a compiler cache keys on the paths it compiles
+# (sccache hashes the sources' absolute paths and OUT_DIR), so a pull request's build, whose workspace is another
+# directory than develop's, would never hit what develop's kept. A --docker check sees it where it is on the host:
+# the containers it starts and the images it builds take host paths, which the engine resolves. Anything else (the
+# branch policy, a check run by hand) sees it where it is too, as before.
+CHECK_DIR=/workspace
+mount_at=$workspace
+if [[ -n "$scope" ]] && ! $with_docker; then
+  mount_at=$CHECK_DIR
+fi
 run=(docker run --rm --init --pull missing --user 0:0
-     -v "$workspace:$workspace" -w "$workspace")
+     -v "$workspace:$mount_at" -w "$mount_at")
 
 [[ -z "$env_file" ]] || run+=(--env-file "$env_file")
+[[ -z "$cpus" ]] || run+=(--cpus "$cpus" -e "YGG_CPUS=$cpus" -e "PYTEST_XDIST_AUTO_NUM_WORKERS=$cpus")
 
 if $with_docker; then
   [[ -n "${YGG_DOCKER_SOCKET:-}" ]] \

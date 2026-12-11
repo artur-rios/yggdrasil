@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`ygg cache ls` and `ygg cache clear`: look at and empty the checks' caches.** `ls` lists each repository's
+  package cache (size, age, last use), the Flutter SDKs and the ci engine's disk use; `clear <repository>` or
+  `clear --all` empties package caches, and `--docker` the engine's build cache. Safe while checks run: a running
+  check keeps the snapshot it started from. Run by the admin, as `ci` (`scripts/cache.sh`). See
+  [docs/cli.md](docs/cli.md#caches).
+- **A download cache for what a check's script fetches itself.** A check with a package cache now also gets
+  `YGG_DOWNLOAD_CACHE` (`/opt/yggdrasil/cache/downloads`), kept like the rest, for a JDK, a browser or a tool's
+  release that the script checks against its pinned checksum before each use.
+- **Build with Parameters → `CLEAR_CACHE`.** Empties the repository's package cache on the ci agent before that
+  build's checks run, from Jenkins, without a shell on the server.
+- **Each check is limited to the ci user's CPUs (`YGG_CHECK_CPUS`, default 6).** Checks run with `docker run
+  --cpus 6`, so Cargo, Gradle and .NET start 6 jobs instead of one per host CPU (the host has 32, and the ci user's
+  slice allows 6 for its four checks at once). The checks' scripts get `YGG_CPUS` (and pytest-xdist
+  `PYTEST_XDIST_AUTO_NUM_WORKERS`) for the tools that count the host's processors; `scripts/run_tests.py` uses
+  it. `0` in the ci agent's `agent.env` turns it off. Takes effect after `ygg agent up --user ci`.
+
 ### Changed
 
 - **A release no longer checks again the code `develop` checked.** A release branch is cut from `develop`'s head,
@@ -28,6 +46,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `failFast: false` in `yggdrasil.yml`, or **Build with Parameters → `ALL_CHECKS`** for one build, runs every check
   to its end as before. A check stopped by a newer push or by hand now says so too, instead of staying pending.
   See [docs/catalog.md](docs/catalog.md#repository-pipeline-file).
+- **A check with a package cache sees its checkout at `/workspace`.** The agent's workspace path differs per branch
+  and per executor, and a compiler cache keys on absolute paths, so sccache could never reuse on a pull request what
+  `develop`'s build kept. A `docker: true` check, and the branch policy, still see the host path. A script that
+  wrote the agent's workspace path into its check should use `$PWD` instead.
 
 ## [0.18.0] - 2026-12-10
 

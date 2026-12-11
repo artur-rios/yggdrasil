@@ -249,6 +249,18 @@ every check to its end and fails the build once all have reported, which shows e
 build at the cost of the slots the other checks keep. **Build with Parameters → `ALL_CHECKS`** does the same for
 one build. A stopped check is a failure: it is never reused, and the next build runs it.
 
+**List the checks cheapest first.** A build's checks ask for a slot of the ci agent in the order of the catalog
+entry's `checks` (catalog.yaml), so with `failFast` the quick ones (lint, analyze, a drift check) report first and a
+common mistake stops the build within minutes, before a long build or end-to-end run has taken a slot. The order
+changes nothing else: not which checks are required, nor how they are reused.
+
+**CPUs.** A check may use the ci agent's `YGG_CHECK_CPUS` (6 by default, the `ci` user's whole share:
+[cli.md](cli.md#build-agents)), as `docker run --cpus`. Cargo, the JVM (so Gradle), .NET and Go size themselves
+from that; `nproc`, Python's `os.cpu_count()`, Dart and Node count the host's processors instead, so a script
+passes `$YGG_CPUS` to them where they take a number: `flutter test --concurrency=$YGG_CPUS`, Playwright's
+`--workers`, `make -j`, `pytest -n auto` (which reads `PYTEST_XDIST_AUTO_NUM_WORKERS`, set to the same).
+`YGG_CPUS` is unset when the agent sets no limit: default to the tool's own count then.
+
 Unknown keys at any level, and values of the wrong type, are errors that name
 the field (`checks.unit.dockr: unknown field`). `image` and `run` are required wherever they appear,
 and so is `release.windows.workflow`. `credentials` keys are environment variable names. A check's name is
@@ -290,8 +302,11 @@ a release step never gets it ([setup.md, The toolchain cache](setup.md#the-toolc
 **Package caches.** With the same cache, every check has `PUB_CACHE`, `GRADLE_USER_HOME`, `NUGET_PACKAGES`,
 `npm_config_cache` and `APT_CONFIG` set to its repository's package cache under `/opt/yggdrasil/cache`, and, in an image
 with `ANDROID_HOME`, the cache's NDKs at `$ANDROID_HOME/ndk`. A script should leave those as they are (set them
-itself and it downloads as before) and never assume `~/.pub-cache`, `~/.gradle` or `~/.nuget/packages`. What a check
-downloads is kept only when it passes on a push to `develop`, `main` or `master`
+itself and it downloads as before) and never assume `~/.pub-cache`, `~/.gradle` or `~/.nuget/packages`. A file the
+script downloads by itself (a JDK, a browser, a tool's release) can be kept in `$YGG_DOWNLOAD_CACHE` when the script
+checks it against its pinned checksum before every use. Without `docker: true` the check sees its checkout at
+`/workspace`, the same path on every branch: a script should use paths relative to it, or `$PWD`, not the agent's.
+What a check downloads is kept only when it passes on a push to `develop`, `main` or `master`
 ([setup.md, Package caches](setup.md#package-caches)).
 
 Every file the release uploads, from any step, must have its own name (a release shows one file per name):

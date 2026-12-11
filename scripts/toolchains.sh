@@ -194,7 +194,9 @@ APT_CONFIG_IN_CONTAINER=/opt/yggdrasil/apt.conf
 # shellcheck disable=SC2034 # used by run-check.sh, which sources this file
 # The Rust ones are locations only, for a Rust check's own script to use: it links Cargo's registry and git there
 # (YGG_CARGO_CACHE), runs sccache as its RUSTC_WRAPPER (SCCACHE_DIR, capped at SCCACHE_CACHE_SIZE), and keeps
-# rustup's toolchains there (YGG_RUSTUP_CACHE); cargo-xwin reads XWIN_CACHE_DIR by itself. CARGO_HOME, RUSTUP_HOME
+# rustup's toolchains there (YGG_RUSTUP_CACHE); cargo-xwin reads XWIN_CACHE_DIR by itself. YGG_DOWNLOAD_CACHE is for
+# what a check's script fetches itself (a JDK, CPython, a browser, a tool's release binary): the script keeps the
+# file there and checks it against its pinned checksum every time before it uses it, as it did after downloading. CARGO_HOME, RUSTUP_HOME
 # and RUSTC_WRAPPER are never set here: a Rust image keeps its toolchain and installed tools under the first two, and
 # a check that does not install sccache would fail with the third.
 PACKAGE_ENVIRONMENT=(
@@ -208,6 +210,7 @@ PACKAGE_ENVIRONMENT=(
   "SCCACHE_CACHE_SIZE=8G"
   "XWIN_CACHE_DIR=$PACKAGES_IN_CONTAINER/xwin"
   "YGG_RUSTUP_CACHE=$PACKAGES_IN_CONTAINER/rustup"
+  "YGG_DOWNLOAD_CACHE=$PACKAGES_IN_CONTAINER/downloads"
 )
 
 # package_scope_ok <scope>: a repository's name as the catalog allows it (catalog.py's REPOSITORY), which becomes a

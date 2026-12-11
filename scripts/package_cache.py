@@ -4,6 +4,12 @@ between its checks. Called by scripts/run-check.sh (--toolchains with --scope), 
 
     python3 scripts/package_cache.py snapshot <cache> <scope>          prints the snapshot a check starts from
     python3 scripts/package_cache.py promote <cache> <scope> <run>     keeps what a passing check downloaded
+    python3 scripts/package_cache.py list <cache>                      every repository's cache: age, size, use
+    python3 scripts/package_cache.py clear <cache> <scope>|--all       the next check of it starts from nothing
+
+`list` and `clear` are the owner's (scripts/cache.sh, `ygg cache`; the pipeline library's CLEAR_CACHE): `clear`
+retires the current snapshot as the 30-day reset does, so a check still running keeps the one it started from,
+which is removed a day later, and the next check starts from an empty cache.
 
 Why a cache per repository, written only by trusted builds. Unlike a pinned SDK (scripts/toolchains.sh), these are
 written by the tools themselves, inside the check, so they are as trustworthy as the check that wrote them: pub and
@@ -22,7 +28,9 @@ The layout, under <cache>/packages/<scope>/:
 
     current -> snapshots/<id>     the snapshot new checks start from (a symbolic link, replaced atomically)
     snapshots/<id>/               a snapshot: pub/ gradle/ nuget/ npm/ apt/archives/ android-ndk/ cargo/registry/
-                                  cargo/git/ sccache/ xwin/ rustup/. Never written once
+                                  cargo/git/ sccache/ xwin/ rustup/ downloads/ (anything a check's script fetches
+                                  itself: a JDK, a browser, a tool's release, each checked against its pinned
+                                  checksum by the script before it is used). Never written once
                                   it is there: a new one is made of hard links to the last one plus what the check added
     snapshots/<id>.born           when its lineage started (seconds since the epoch); after LINEAGE_DAYS the lineage is
                                   dropped and the next check starts from nothing, so what nothing uses any more goes
@@ -38,6 +46,7 @@ deleted path is a character device 0/0 (a whiteout), a directory replaced as a w
 import contextlib
 import fcntl
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -48,7 +57,7 @@ import time
 # to these). android-ndk is also mounted at $ANDROID_HOME/ndk on its own. The Rust kinds are only named to the check
 # (YGG_CARGO_CACHE, SCCACHE_DIR, XWIN_CACHE_DIR, YGG_RUSTUP_CACHE): a Rust check's own script points its tools there.
 KINDS = ("pub", "gradle", "nuget", "npm", "apt/archives/partial", "android-ndk", "cargo/registry", "cargo/git",
-         "sccache", "xwin", "rustup")
+         "sccache", "xwin", "rustup", "downloads")
 # Written by every run and of no use to the next: never kept, and never a reason to make a snapshot. Cargo's unpacked
 # sources and git checkouts are made again from its downloads (registry/cache, git/db) in seconds, and would double
 # the cache; rustup's downloads and temporary files are left over from an install.
@@ -315,20 +324,98 @@ def promote(cache, scope, run):
         return made
 
 
+def clear(cache, scope):
+    """Retires the scope's current snapshot, as the LINEAGE_DAYS reset does: the next check starts from an empty
+    cache, a check still running keeps the snapshot it started from (gc() removes it RETIRED_HOURS later). Whether
+    there was one to retire."""
+    directory = scope_dir(cache, scope)
+    if not os.path.isdir(directory):
+        return False
+    with locked(directory):
+        base = current(directory)
+        if base:
+            os.unlink(os.path.join(directory, "current"))
+            touch(f"{base}.retired")
+        gc(cache, scope)
+    return base is not None
+
+
+def scopes(cache):
+    """The repositories that have a package cache, sorted."""
+    packages = os.path.join(cache, "packages")
+    if not os.path.isdir(packages):
+        return []
+    return sorted(name for name in os.listdir(packages) if os.path.isdir(os.path.join(packages, name)))
+
+
+def size_of(path):
+    """Bytes of the regular files under path, each inode once (a snapshot's files are hard links)."""
+    seen, total = set(), 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            info = os.lstat(os.path.join(root, name))
+            if stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) not in seen:
+                seen.add((info.st_dev, info.st_ino))
+                total += info.st_size
+    return total
+
+
+def days(now, then):
+    """How long ago then was, in days to a tenth (never below 0: a file's time can be a hair after time.time())."""
+    return f"{max(0.0, now - then) / 86400:.1f}"
+
+
+def describe(cache, now=None):
+    """One line per repository's cache: its name, the current snapshot's size, how old its lineage is and when a
+    check last used it ("-" without a current snapshot)."""
+    now = time.time() if now is None else now
+    lines = []
+    for scope in scopes(cache):
+        directory = scope_dir(cache, scope)
+        base = current(directory)
+        used = os.path.join(directory, ".used")
+        last = f"{days(now, os.path.getmtime(used))} days ago" if os.path.isfile(used) else "never"
+        if base:
+            lines.append(f"{scope}\t{size_of(base) / 2**20:.0f} MB\t{days(now, born(base))} days old"
+                         f"\tused {last}")
+        else:
+            lines.append(f"{scope}\t-\tempty\tused {last}")
+    return lines
+
+
+# A repository's name as the catalog allows it (catalog.py's REPOSITORY; run-check.sh's package_scope_ok): a scope.
+SCOPE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+
+
+def scope_ok(scope):
+    return SCOPE.fullmatch(scope) is not None and scope not in (".", "..")
+
+
 def main(arguments):
-    usage = "usage: package_cache.py snapshot <cache> <scope> | promote <cache> <scope> <run>"
-    if len(arguments) < 3 or arguments[0] not in ("snapshot", "promote") \
-            or len(arguments) != (3 if arguments[0] == "snapshot" else 4):
+    usage = ("usage: package_cache.py snapshot <cache> <scope> | promote <cache> <scope> <run> | list <cache> | "
+             "clear <cache> <scope>|--all")
+    counts = {"snapshot": 3, "promote": 4, "list": 2, "clear": 3}
+    if not arguments or arguments[0] not in counts or len(arguments) != counts[arguments[0]]:
         print(usage, file=sys.stderr)
         return 2
-    command, cache, scope = arguments[:3]
-    if not os.path.isabs(cache) or not os.path.isdir(cache) or scope in (".", "..") or "/" in scope or not scope:
+    command, cache = arguments[:2]
+    scope = arguments[2] if len(arguments) > 2 else None
+    if not os.path.isabs(cache) or not os.path.isdir(cache) \
+            or (scope is not None and not scope_ok(scope) and not (command == "clear" and scope == "--all")):
         print(usage, file=sys.stderr)
         return 2
     if command == "snapshot":
         print(snapshot(cache, scope))
-    else:
+    elif command == "promote":
         promote(cache, scope, arguments[3])
+    elif command == "list":
+        rows = [line.split("\t") for line in describe(cache)]
+        widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))] if rows else []
+        for row in rows:
+            print("  ".join(field.ljust(width) for field, width in zip(row, widths)).rstrip())
+    else:
+        for name in scopes(cache) if scope == "--all" else [scope]:
+            print(f"{name}: {'cleared' if clear(cache, name) else 'nothing to clear'}")
     return 0
 
 
