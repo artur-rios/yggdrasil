@@ -94,6 +94,17 @@ def parser():
                           ("ps", "list the agent's containers"), ("logs", "follow the agent's logs")):
         a = _command(actions, name, summary)
         a.add_argument("--user", required=True, choices=AGENT_USERS, help="the service user whose agent it is")
+    s = _command(sub, "cache", "the checks' caches on the ci agent: list or clear them (dev machine)",
+                 "Lists or clears what the ci agent keeps between checks: each repository's package cache (the\n"
+                 "packages, crates, SDKs and downloads its checks fetched), the Flutter SDKs, and with --docker the\n"
+                 "engine's build cache (scripts/cache.sh, run as ci). A cleared cache fills again from the next\n"
+                 "passing check of a push to develop or main. Run by the admin, who needs sudo.")
+    actions = s.add_subparsers(dest="action", metavar="<action>", required=True, title="actions")
+    _command(actions, "ls", "every repository's package cache, the Flutter SDKs and the engine's disk use")
+    a = _command(actions, "clear", "empty a repository's package cache, every one, or the engine's build cache")
+    a.add_argument("repository", nargs="?", help="the repository whose package cache to empty")
+    a.add_argument("--all", action="store_true", help="every repository's package cache")
+    a.add_argument("--docker", action="store_true", help="the engine's whole build cache too")
     s = _command(sub, "backup", "back up this machine's data, or list the backups",
                  "Dumps this machine's data into ~/backups and sends it to the other machine, or lists the\n"
                  "backups kept (scripts/backup.sh). Run as ygg, the user that owns the data; the nightly\n"

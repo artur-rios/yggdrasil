@@ -84,7 +84,7 @@ The top menu groups the commands by task:
 | **Environments** | `env status`, `env start`, `env stop` |
 | **Variables and secrets** | Browse any scope (same screen as an application's), and every `vars` command |
 | **Platform** | `platform up`, `down`, `ps`, `logs`, `config`, `update-plugins` |
-| **Host** | `check`, `install`, `agent`, `backup`, `self-install` |
+| **Host** | `check`, `install`, `agent`, `cache`, `backup`, `self-install` |
 | **Catalog** | Every `catalog` command |
 | **Help and version** | `help`, `version`, `completion` |
 
@@ -193,6 +193,7 @@ reads it as `ygg` inside its container, can still read it. Changes you don't app
 | `ygg check [--role dev\|apps\|workstation]` | Host › check | What is installed and what is missing, for the machine's role |
 | `ygg install [--role dev\|apps\|workstation]` | Host › install | Installs what is missing, asking before each part. On a DevOps or Application Server: as the admin |
 | `ygg agent up\|down\|ps\|logs --user ci\|release` | Host › agent | The Jenkins build agent of a service user (`scripts/agent.sh`), as that user. As the admin |
+| `ygg cache ls`, `ygg cache clear <repository>\|--all [--docker]` | Host › cache | The ci agent's caches: each repository's package cache, the Flutter SDKs, the engine's build cache (`scripts/cache.sh`), as `ci`. As the admin ([below](#caches)) |
 | `ygg backup run\|list` | Host › backup | Back up this machine, or list the backups (`scripts/backup.sh`). As `ygg` |
 | `ygg self-install` | Host › self-install | The `ygg` command and its tab completion |
 | `ygg catalog validate \| environments \| applications \| systems \| show \| public-host \| apex-host \| public-path \| plan \| environment \| get \| owner \| repository \| forge \| mirror \| repositories \| repository-entry \| repository-names` | Catalog | Reads `catalog.yaml` (`scripts/catalog.py`) |
@@ -337,6 +338,24 @@ under `YGG_AGENT_WORKDIR` (which the agent mounts at the same path, as it must f
 characters other than letters, digits, `.`, `_`, `-` and `/` (it is written into the overlay's mount options), and
 any value for the `release` agent; `up` creates the directory (`700`) and prints it. Prove the overlay on the
 machine first (`scripts/prove-machine.sh dev`, row `toolchain overlay`).
+
+### Caches
+
+```bash
+ygg cache ls                         # the package caches, the Flutter SDKs, the engine's disk use
+ygg cache clear mosaic-ui            # one repository's package cache
+ygg cache clear --all --docker       # every repository's, and the engine's build cache
+```
+
+What the `ci` agent keeps between checks (the toolchain cache, `YGG_TOOLCHAIN_CACHE` below, and its engine's
+images and build cache) is listed and cleared with `ygg cache`, run by the **admin**: it uses `sudo` to run
+`scripts/cache.sh` as `ci`. `ls` shows each repository's package cache (the size of its current snapshot, how old it
+is, when a check last used it), the Flutter SDKs and `docker system df`. `clear` takes one repository's name, or
+`--all`, and empties its package cache: a check that is running keeps the snapshot it started from, and the next
+one starts from nothing. `--docker` also removes the engine's whole build cache, which the `docker build` steps of
+checks reuse (the daily prune keeps it under 40 GB and a week old anyway). Nothing else is touched: the Flutter
+SDKs are checked against their pins and replaced by themselves. When and why: [setup.md, Package
+caches](setup.md#package-caches).
 
 ## Backups
 

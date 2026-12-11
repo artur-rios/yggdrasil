@@ -31,9 +31,12 @@
 #   --scope     with --toolchains: the repository's own package cache (scripts/package_cache.py has the whole
 #               story). The check gets its current snapshot as an overlay at /opt/yggdrasil/cache, with PUB_CACHE,
 #               GRADLE_USER_HOME, NUGET_PACKAGES, npm_config_cache and APT_CONFIG pointing into it (and, for a
-#               Rust check's script to use, YGG_CARGO_CACHE, SCCACHE_DIR, XWIN_CACHE_DIR and YGG_RUSTUP_CACHE),
+#               Rust check's script to use, YGG_CARGO_CACHE, SCCACHE_DIR, XWIN_CACHE_DIR and YGG_RUSTUP_CACHE, and
+#               YGG_DOWNLOAD_CACHE for what its script downloads itself),
 #               and, when its image has an ANDROID_HOME, the snapshot's android-ndk/ as an overlay at
-#               $ANDROID_HOME/ndk. What the check writes there is thrown away, unless:
+#               $ANDROID_HOME/ndk. Without --docker it sees its workspace at /workspace (CHECK_DIR, below), the same
+#               path in every build, so a compiler cache's keys are the same on every branch. What the check
+#               writes in the cache is thrown away, unless:
 #   --promote   the check passed: what it added to the cache becomes the repository's next snapshot. The pipeline
 #               library asks for it on a push to develop, main or master only, never for a pull request.
 #   command     what the container runs; everything after `--`.
@@ -168,8 +171,19 @@ checkout=${checkout:-$workspace}
 [[ "$checkout" == "$workspace" || ( "$checkout" == "$workspace"/* && "$checkout" != *..* ) ]] \
   || die_usage "the checkout '$checkout' is not in the workspace '$workspace'"
 
+# Where the container sees the workspace. A check with a package cache (--scope) that does not hold the engine sees
+# it at CHECK_DIR, the same path in every build, whatever its branch: a compiler cache keys on the paths it compiles
+# (sccache hashes the sources' absolute paths and OUT_DIR), so a pull request's build, whose workspace is another
+# directory than develop's, would never hit what develop's kept. A --docker check sees it where it is on the host:
+# the containers it starts and the images it builds take host paths, which the engine resolves. Anything else (the
+# branch policy, a check run by hand) sees it where it is too, as before.
+CHECK_DIR=/workspace
+mount_at=$workspace
+if [[ -n "$scope" ]] && ! $with_docker; then
+  mount_at=$CHECK_DIR
+fi
 run=(docker run --rm --init --pull missing --user 0:0
-     -v "$workspace:$workspace" -w "$workspace")
+     -v "$workspace:$mount_at" -w "$mount_at")
 
 [[ -z "$env_file" ]] || run+=(--env-file "$env_file")
 

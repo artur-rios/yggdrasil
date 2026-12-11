@@ -69,13 +69,53 @@ class PackageCacheTests(unittest.TestCase):
         self.assertIsNotNone(made)
         return made
 
+    # ---- clear and list (the owner's) ---------------------------------------------------------------------------
+
+    def test_given_a_cache_when_cleared_then_the_next_check_starts_empty_and_a_running_one_keeps_its_own(self):
+        kept = self.seeded({"pub/hosted/x": "x"})
+        self.assertTrue(pc.clear(str(self.cache), SCOPE))
+        # The snapshot a running check started from is still there, retired: gc removes it a day later.
+        self.assertTrue((kept / "pub/hosted/x").is_file())
+        self.assertTrue(pathlib.Path(f"{kept}.retired").is_file())
+        fresh = self.snapshot()
+        self.assertNotEqual(fresh, kept)
+        self.assertFalse((fresh / "pub/hosted/x").exists())
+
+    def test_given_no_cache_when_cleared_then_there_is_nothing_to_clear(self):
+        self.assertFalse(pc.clear(str(self.cache), "nobody"))
+        self.snapshot()
+        self.assertTrue(pc.clear(str(self.cache), SCOPE))
+        self.assertFalse(pc.clear(str(self.cache), SCOPE))
+
+    def test_given_caches_when_listed_then_each_repository_says_its_size_age_and_last_use(self):
+        self.seeded({"downloads/jdk.tar.gz": "x" * 3 * 2**20})
+        pc.snapshot(str(self.cache), "other")
+        pc.clear(str(self.cache), "other")
+        lines = dict(line.split("\t", 1) for line in pc.describe(str(self.cache)))
+        self.assertEqual(sorted(lines), ["orpheus", "other"])
+        self.assertRegex(lines["orpheus"], r"^3 MB\t0\.0 days old\tused 0\.0 days ago$")
+        self.assertRegex(lines["other"], r"^-\tempty\tused 0\.0 days ago$")
+
+    def test_given_the_command_line_when_clearing_every_cache_then_each_is_named(self):
+        self.snapshot()
+        pc.snapshot(str(self.cache), "other")
+        result = subprocess.run([sys.executable, str(SCRIPT), "clear", str(self.cache), "--all"],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual((result.returncode, result.stdout), (0, "orpheus: cleared\nother: cleared\n"))
+        for arguments in (["clear", str(self.cache)], ["clear", str(self.cache), "../x"], ["list"],
+                          ["snapshot", str(self.cache), "--all"], ["list", "relative"]):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, str(SCRIPT), *arguments], capture_output=True, text=True,
+                                        timeout=60)
+                self.assertEqual(result.returncode, 2)
+
     # ---- snapshot -------------------------------------------------------------------------------------------
 
     def test_given_no_cache_when_a_check_starts_then_it_gets_an_empty_snapshot_of_every_kind(self):
         snapshot = self.snapshot()
         self.assertEqual(snapshot.parent, self.scope_dir() / "snapshots")
         for kind in ("pub", "gradle", "nuget", "npm", "apt/archives/partial", "android-ndk", "cargo/registry",
-                     "cargo/git", "sccache", "xwin", "rustup"):
+                     "cargo/git", "sccache", "xwin", "rustup", "downloads"):
             self.assertTrue((snapshot / kind).is_dir(), kind)
         self.assertEqual(os.readlink(self.scope_dir() / "current"), f"snapshots/{snapshot.name}")
         self.assertTrue((self.scope_dir() / ".used").is_file())

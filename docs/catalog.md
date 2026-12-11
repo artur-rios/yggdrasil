@@ -290,8 +290,11 @@ a release step never gets it ([setup.md, The toolchain cache](setup.md#the-toolc
 **Package caches.** With the same cache, every check has `PUB_CACHE`, `GRADLE_USER_HOME`, `NUGET_PACKAGES`,
 `npm_config_cache` and `APT_CONFIG` set to its repository's package cache under `/opt/yggdrasil/cache`, and, in an image
 with `ANDROID_HOME`, the cache's NDKs at `$ANDROID_HOME/ndk`. A script should leave those as they are (set them
-itself and it downloads as before) and never assume `~/.pub-cache`, `~/.gradle` or `~/.nuget/packages`. What a check
-downloads is kept only when it passes on a push to `develop`, `main` or `master`
+itself and it downloads as before) and never assume `~/.pub-cache`, `~/.gradle` or `~/.nuget/packages`. A file the
+script downloads by itself (a JDK, a browser, a tool's release) can be kept in `$YGG_DOWNLOAD_CACHE` when the script
+checks it against its pinned checksum before every use. Without `docker: true` the check sees its checkout at
+`/workspace`, the same path on every branch: a script should use paths relative to it, or `$PWD`, not the agent's.
+What a check downloads is kept only when it passes on a push to `develop`, `main` or `master`
 ([setup.md, Package caches](setup.md#package-caches)).
 
 Every file the release uploads, from any step, must have its own name (a release shows one file per name):
