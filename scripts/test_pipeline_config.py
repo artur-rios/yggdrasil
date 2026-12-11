@@ -1420,8 +1420,8 @@ class SharedFileJudgementTests(unittest.TestCase):
     def test_given_the_real_catalog_when_each_librarys_docs_job_is_described_against_the_template_then_it_passes(self):
         # Every docs application on a library's repository, against templates/library, as Task 9 copies it.
         value = cat.load()
-        # The .NET libraries: the entries the library template is for (its test and coverage checks).
-        libraries = {entry["id"] for entry in cat.repositories(value) if entry["checks"] == ["test", "coverage"]}
+        # The .NET libraries: the entries the library template is for (coverage, which also runs ci/test.sh).
+        libraries = {entry["id"] for entry in cat.repositories(value) if entry["checks"] == ["coverage"]}
         self.assertEqual(len(libraries), 12)
         docs = [app["id"] for _, app in cat.applications(value, deployable=True) if app.get("repository") in libraries]
         self.assertEqual(len(docs), 12)

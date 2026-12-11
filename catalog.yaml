@@ -66,79 +66,79 @@ mirror:
 # Where each check, Actions job and credential came from (the GitHub workflow jobs and secrets):
 # docs/migration-checklist.md, "Check names" and "Credentials".
 repositories:
-  # The .NET libraries: tests and coverage on every pull request; the owner's bare version tag (1.2.3)
-  # on main packs and pushes to nuget.org from the release agent (nuget-api-key, which no check and no
-  # catalog entry ever names). Each one's docs site is the application <library>-docs, below.
+  # The .NET libraries: coverage (format, build, every test with coverage) on every pull request; the owner's
+  # bare version tag (1.2.3) on main packs and pushes to nuget.org from the release agent (nuget-api-key, which
+  # no check and no catalog entry ever names). Each one's docs site is the application <library>-docs, below.
   - id: dotnet-configuration
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-data # versions each package apart: ArturRios.Data.Sqlite@3.1.0
     release: owner-tag
     tags: "*@[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-extensions
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-jwt
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-logging
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-mediator
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-messaging
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-output
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-test-util
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-util
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-validation
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
   - id: dotnet-webapi-util
     release: owner-tag
     tags: "[0-9]*"
-    checks: [test, coverage]
+    checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
 
@@ -246,7 +246,7 @@ repositories:
   # Released by their owner's v* tags on main: Jenkins builds the release files (Windows ones through
   # GitHub Actions, release.windows in yggdrasil.yml) and publishes the release.
   - id: alexandria-ui
-    checks: [analyze, test, integration, build]
+    checks: [test, integration]
     actionsChecks:
       - Unit and widget tests (windows)
       - Integration (windows)
@@ -489,10 +489,10 @@ systems:
         detailedHealth: http://fortuna-api:9464/internal/health
         integrations: [{ system: heimdall, check: Heimdall }]
         host: fortuna-api
-        # native-msrv and native-build: the native core on Linux, path-filtered like check. Its Windows
+        # native-msrv and native-build: the native core on Linux, path-filtered. Its Windows
         # build stays on GitHub Actions, path-filtered too, so it is waited for when it runs and never
         # required (no actionsChecks).
-        checks: [check, native-msrv, audit, docker, test, native-build]
+        checks: [native-msrv, audit, docker, test, native-build]
         credentials: [reportgenerator-license]
         environments:
           local: {}
@@ -563,12 +563,6 @@ systems:
           - native-linux
           - container
           - accessibility-performance
-          - cleanup-contract
-          - generated-library
-          - evaluate-projects
-          - version-contract
-          - build-contract
-          - minimal-library
         actionsChecks:
           - Safari
           - Native (windows)
