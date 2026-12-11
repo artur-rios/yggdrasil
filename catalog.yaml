@@ -169,7 +169,7 @@ repositories:
     credentials: [reportgenerator-license]
     rules: release
   - id: mosaic-ui # its v* tag build is the release: installers, the APK, the CLI and the signed update manifest
-    checks: [lint-and-test, e2e, build-web, cli, linux, windows, android, drives] # drives: release branches only
+    checks: [lint-and-test, cli, build-web, e2e, linux, windows, android, drives] # drives: release branches only
     releaseCredentials:
       - mosaic-ui-android-keystore
       - mosaic-ui-android-keystore-password
@@ -492,7 +492,7 @@ systems:
         # native-msrv and native-build: the native core on Linux, path-filtered like check. Its Windows
         # build stays on GitHub Actions, path-filtered too, so it is waited for when it runs and never
         # required (no actionsChecks).
-        checks: [test, docker, check, audit, native-msrv, native-build]
+        checks: [check, native-msrv, audit, docker, test, native-build]
         credentials: [reportgenerator-license]
         environments:
           local: {}
@@ -505,7 +505,7 @@ systems:
         health: http://fortuna-ui:8080/healthz
         host: fortuna
         checks:
-          [analyze-and-test, api-client-drift, header-drift, bindings-drift]
+          [header-drift, analyze-and-test, bindings-drift, api-client-drift]
         environments:
           local: {}
           development: {}
