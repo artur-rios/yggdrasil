@@ -257,9 +257,13 @@ changes nothing else: not which checks are required, nor how they are reused.
 **CPUs.** A check may use the ci agent's `YGG_CHECK_CPUS` (6 by default, the `ci` user's whole share:
 [cli.md](cli.md#build-agents)), as `docker run --cpus`. Cargo, the JVM (so Gradle), .NET and Go size themselves
 from that; `nproc`, Python's `os.cpu_count()`, Dart and Node count the host's processors instead, so a script
-passes `$YGG_CPUS` to them where they take a number: `flutter test --concurrency=$YGG_CPUS`, Playwright's
-`--workers`, `make -j`, `pytest -n auto` (which reads `PYTEST_XDIST_AUTO_NUM_WORKERS`, set to the same).
-`YGG_CPUS` is unset when the agent sets no limit: default to the tool's own count then.
+passes `$YGG_CPUS` to them where they take a number: `flutter test --concurrency=$YGG_CPUS`, `make -j`,
+`pytest -n auto` (which reads `PYTEST_XDIST_AUTO_NUM_WORKERS`, set to the same). `YGG_CPUS` is unset when the agent
+sets no limit: default to the tool's own count then. It is a ceiling, not a share: up to four checks run at once,
+and each may use all of it, so on a busy agent they share it. A unit test runner only slows down then, but a suite
+whose workers are each a heavy process with a timeout, a browser most of all, times out: give it half (Playwright's
+`--workers=$(((YGG_CPUS + 1) / 2))`, as its own default takes half of the host's), so it still has room alone and
+does not starve when the other slots are busy.
 
 Unknown keys at any level, and values of the wrong type, are errors that name
 the field (`checks.unit.dockr: unknown field`). `image` and `run` are required wherever they appear,
