@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **heimdall-api drops its `check`.** Its `test` now checks the committed OpenAPI document on the build it already
+  made (heimdall-api's `ci/test.sh`), as fortuna-api's does since 0.19.0. **Upgrading:** after the pin moves to this
+  release, run `python3 scripts/rules.py heimdall-api`, so its branch rules stop requiring `check`.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added

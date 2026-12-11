@@ -239,7 +239,7 @@ and macOS jobs, by the name GitHub reports). `scripts/test_catalog.py` checks th
 | github-readme-stats | `update-langs.yml/updateLanguages on ubuntu-latest` | dropped: upstream automation: opens upstream's periodic pull request for its language list (only upstream's repository ran it) |
 | gui-challenges | `yggdrasil.yml/lint on jenkins` | check `lint` |
 | gui-challenges | `yggdrasil.yml/build on jenkins` | check `build` |
-| heimdall-api | `check-openapi.yml/check on ubuntu-latest` | check `check` (path-filtered) |
+| heimdall-api | `check-openapi.yml/check on ubuntu-latest` | check `test` (runs `scripts/openapi.py --check`) |
 | heimdall-api | `tests.yml/test on ubuntu-latest` | check `test` |
 | heimdall-api | `tests.yml/docker on ubuntu-latest` | check `docker` |
 | heimdall-docs | `deploy.yml/build on ubuntu-latest` | check `build` (the site's image, as the Pages build ran on every pull request) |
