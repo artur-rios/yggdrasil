@@ -1957,6 +1957,17 @@ ygg cache clear --all                # every repository's
 ygg cache clear --docker             # the engine's whole build cache (docker build steps' layers)
 ```
 
+**The nightly refresh.** A push to `develop` reuses what its pull request passed on the same tree, so it runs, and
+keeps, nothing: without more, the cache would only be refreshed by `main`'s checks at a release, and every pull
+request in between would start from the last release's packages and compiled crates. So `develop`'s job of every
+catalog entry with checks also runs once a night (between 04:00 and 07:59 UTC, the hour spread by the job's name),
+when `develop` moved since its last refresh: its checks run on `develop`'s head, reusing no status and no tested
+tree, and a passing one keeps what it downloaded and compiled. Only the checks whose `paths` changed since the last
+refresh run (every one the first night). The timer is a property each build of `develop` sets: a job gets it from
+its first build of `develop` after an upgrade. It posts the statuses of the checks it ran and leaves the others'; it
+deploys nothing, syncs nothing and sends no start notice. A failure fails the build, is told like any build's
+([Build notices](#build-notices)), and the next night tries again.
+
 From Jenkins, **Build with Parameters → `CLEAR_CACHE`** empties the repository's package cache before that build's
 checks run (it clears nothing when the build has no check to run).
 

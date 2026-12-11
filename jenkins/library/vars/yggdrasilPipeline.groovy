@@ -194,6 +194,9 @@ import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
 // password. Optional: without it no build sends a notice. Bound by telegram() only, on the controller.
 @Field static final String NOTICE_CREDENTIAL = 'pipeline-telegram'
 @Field static final String TELEGRAM_API = 'https://api.telegram.org'
+// When develop's job refreshes its repository's package cache (cacheRefresh): nightly, the hour spread between 04:00
+// and 07:59 UTC by the job's name (H), after tag-check's 04:00 and before the working day in UTC-3.
+@Field static final String CACHE_REFRESH_CRON = 'H H(4-7) * * *'
 // publish.nuget.packages when the file does not say.
 @Field static final String NUGET_PACKAGES = '**/*.nupkg'
 // What the tag-check job archives each run, and reads back from the run before: the releases it knows of.
@@ -292,12 +295,17 @@ def call(Map config = [:]) {
   // commit (it may be waiting up to checksTimeout for GitHub Actions); every other build waits its
   // turn, a release above all.
   boolean replaceable = env.CHANGE_ID && env.CHANGE_TARGET != 'main'
+  // develop's job, when the entry has checks, runs them at night to refresh the package cache (cacheRefresh): its
+  // pushes mostly reuse their pull requests' passes and so keep nothing. Set by this step, as every property of a
+  // branch's job: any other branch gets no trigger.
+  boolean refreshes = env.BRANCH_NAME == 'develop' && !env.CHANGE_ID && ctx.checks
   // The last 20 builds of a branch, pull request or tag, and the archives (a check's `archive`: test
   // results, coverage) of the last 10 of them. A pull request rarely gets 20 builds; a branch gets one per
   // merge, so 20 reaches back a few weeks. An archive is for looking into a check, and a .NET API's test
   // results are about 100 MB a build: the releases' files live in the forge's releases, not here.
   properties([
     disableConcurrentBuilds(abortPrevious: replaceable),
+    pipelineTriggers(refreshes ? [cron(CACHE_REFRESH_CRON)] : []),
     buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10')),
     parameters([
       choice(name: 'DEPLOY_TO', choices: [''] + byHand,
@@ -478,6 +486,10 @@ def withCommitLock(Map ctx, Closure body) {
 void branchBuild(Map ctx, List plan) {
   String app = ctx.app
   String branch = env.BRANCH_NAME
+  if (refreshingCache()) {
+    cacheRefresh(ctx)
+    return
+  }
   boolean deployToParameter = params.DEPLOY_TO as boolean
   // A push to main copies yggdrasil.yml's sync into its repository once every check passed, when this job is
   // the one that syncs (describe's syncs). Never another branch, and never a DEPLOY_TO build: it runs no check.
@@ -591,6 +603,51 @@ void syncRepository(Map ctx, Map state) {
   }
 }
 
+// ---- The nightly cache refresh ----
+
+// Whether this build is develop's nightly refresh of the package cache: started by its timer (CACHE_REFRESH_CRON),
+// not by a push or by hand.
+boolean refreshingCache() {
+  return env.BRANCH_NAME == 'develop' && !env.CHANGE_ID &&
+    (currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause') as boolean)
+}
+
+// A repository's package cache keeps only what a passing check of a push to develop or main downloaded and
+// compiled (keepsPackages). A push to develop reuses what its pull request passed on the same tree, so it runs, and
+// keeps, nothing: between releases every pull request started from the last release's cache. Once a night, when
+// develop moved since the last refresh, develop's job runs its checks on develop's head, reusing nothing, so they
+// keep what that head needs; only the checks whose paths changed since the last refresh run (every one the first
+// time). It posts the statuses of the checks it ran (a fresh pass, or a failure on develop's head) and leaves the
+// others' alone. No deploy, no sync, no start notice: a failure is told as any build's (withBuildNotice), and the
+// next night tries again.
+void cacheRefresh(Map ctx) {
+  String head = buildCommit()
+  String last = lastCheckedCommit('YGG_CACHED_COMMIT')
+  // Carried forward: a job keeps 20 builds, and nights without a push must not push out where a push counts from.
+  String checked = lastCheckedCommit()
+  if (checked) {
+    env.YGG_CHECKED_COMMIT = checked
+  }
+  if (head == last) {
+    env.YGG_CACHED_COMMIT = last
+    echo "develop is still at ${head.take(7)}, already refreshed: nothing to run."
+    return
+  }
+  Map state = null
+  List failed = []
+  withCommitLock(ctx) {
+    state = prepare(ctx, 'refresh')
+    if (state.config != null) {
+      state.refresh = true
+      failed = runChecks(ctx, state)
+    }
+  }
+  if (failed) {
+    error "The nightly refresh failed on develop's head ${head.take(7)}: ${failed.join(', ')}. The next night tries again."
+  }
+  env.YGG_CACHED_COMMIT = head
+}
+
 // ---- yggdrasil.yml, the plan ----
 
 // On the ci agent: checks out the commit, describes the repository (pipeline_config.py describe) and,
@@ -691,7 +748,9 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
     diffBase = env.CHANGE_TARGET
   } else {
     branch = env.BRANCH_NAME
-    String base = lastCheckedCommit()
+    // A refresh counts its changes from the last refresh: a check whose paths did not change since then has
+    // nothing new to keep.
+    String base = mode == 'refresh' ? lastCheckedCommit('YGG_CACHED_COMMIT') : lastCheckedCommit()
     if (base) {
       diffMode = 'push'
       diffBase = base
@@ -700,14 +759,17 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
   withEnv(["YGG_REPO=${ctx.repo}", "YGG_SHA=${state.sha}", "YGG_DIFF_MODE=${diffMode}", "YGG_DIFF_BASE=${diffBase}",
            "YGG_BRANCH=${branch}", "YGG_DEPLOYING=${deploying ? '1' : ''}", "YGG_RELEASING=${releasing ? '1' : ''}",
            "YGG_SYNCING=${syncing ? '1' : ''}", "YGG_LIBRARY=${libraryVersion()}",
-           "YGG_TESTED=${reusesTestedTrees() ? '1' : ''}", "YGG_PUSH=${mode == 'push' ? '1' : ''}"]) {
+           "YGG_TESTED=${reusesTestedTrees() ? '1' : ''}", "YGG_PUSH=${mode in ['push', 'refresh'] ? '1' : ''}",
+           "YGG_FRESH=${mode == 'refresh' ? '1' : ''}"]) {
     withForgeToken('read') {
       // Without the statuses nothing is reused: every check runs, which is the safe way to be wrong. On a push to
       // develop, the statuses of the commit's parents whose tree is the commit's own too (a merge's second parent
       // is the head of the pull request it merged), each line after its parent and a tab: plan --tested reuses
       // the passes among them of the same plan. A parent whose statuses cannot be read gives nothing.
       sh(script: '''
-        if ! bash yggdrasil/scripts/forge.sh get-statuses "$YGG_REPO" "$YGG_SHA" >"$YGG_TMP/statuses"; then
+        if [ -n "$YGG_FRESH" ]; then
+          : >"$YGG_TMP/statuses"
+        elif ! bash yggdrasil/scripts/forge.sh get-statuses "$YGG_REPO" "$YGG_SHA" >"$YGG_TMP/statuses"; then
           echo "Could not read the statuses of $YGG_SHA: every check runs." >&2
           : >"$YGG_TMP/statuses"
         fi
@@ -793,14 +855,14 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
 // YGG_CHECKED_COMMIT), or null: a push's changes are counted from there. UNSTABLE counts as successful:
 // it is how describe's warnings show, after checks that passed. Looks back 20 successful builds (among
 // 100 at most); a build that only deployed (DEPLOY_TO, no yggdrasil.yml yet) has no commit and is passed
-// over.
-String lastCheckedCommit() {
+// over. variable: YGG_CACHED_COMMIT instead, for the last nightly refresh of the package cache (cacheRefresh).
+String lastCheckedCommit(String variable = 'YGG_CHECKED_COMMIT') {
   def build = currentBuild.previousBuild
   int looked = 0
   for (int seen = 0; build != null && seen < 100 && looked < 20; seen++) {
     if (build.result in ['SUCCESS', 'UNSTABLE']) {
       looked++
-      String sha = build.buildVariables?.YGG_CHECKED_COMMIT
+      String sha = build.buildVariables?.get(variable)
       if (sha && sha ==~ COMMIT) {
         return sha
       }
@@ -821,7 +883,8 @@ String lastCheckedCommit() {
 // which runs nothing, collects no junit or archive in this build (they are in the pull request's build) and keeps
 // nothing in the package cache.
 boolean reusesTestedTrees() {
-  if (env.TAG_NAME) {
+  // A refresh runs its checks to keep what they download: reusing a pass would keep nothing.
+  if (env.TAG_NAME || refreshingCache()) {
     return false
   }
   if (env.CHANGE_ID) {
@@ -943,7 +1006,8 @@ List runChecks(Map ctx, Map state) {
     }
     // A build whose checks are all reused or skipped runs nothing: it starts no notice of its own.
     List running = state.plan.findAll { it.action == 'run' }.collect { it.name }
-    if (running) {
+    // A refresh is the job's own housekeeping: told only when it fails.
+    if (running && !state.refresh) {
       noticeStart("Checks: ${running.join(', ')}")
     }
     Map branches = [:]
@@ -954,7 +1018,12 @@ List runChecks(Map ctx, Map state) {
         continue
       }
       if (planned.action != 'run') {
-        reportStatus(ctx.repo, state.sha, 'success', planned.name, planned.reason)
+        // A refresh leaves the statuses its push posted (a reused pass, a skip) as they are.
+        if (state.refresh) {
+          echo "Check ${planned.name}: ${printable(planned.reason)}"
+        } else {
+          reportStatus(ctx.repo, state.sha, 'success', planned.name, planned.reason)
+        }
         continue
       }
       // Pending from the plan on, but running only once runCheck has its slot: the four slots are shared by every

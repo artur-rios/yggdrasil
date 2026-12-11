@@ -1071,7 +1071,7 @@ class TestedTreeLibraryTests(unittest.TestCase):
         # A push to develop or release/*, and a release pull request into main. Never another pull request, a tag,
         # main or master: those run their checks (main after a release's merge runs every one again).
         body = self.lib.code[slice(*self.lib.functions["reusesTestedTrees"])]
-        self.assertRegex(body, r"if \(env\.TAG_NAME\) \{\s*return false\s*\}")
+        self.assertRegex(body, r"if \(env\.TAG_NAME \|\| refreshingCache\(\)\) \{\s*return false\s*\}")
         self.assertRegex(body, r"if \(env\.CHANGE_ID\) \{\s*return env\.CHANGE_TARGET == 'main' && "
                                r"\(env\.CHANGE_BRANCH \?: ''\) ==~ RELEASE_BRANCH\s*\}")
         self.assertIn("return env.BRANCH_NAME == 'develop' || (env.BRANCH_NAME ?: '') ==~ RELEASE_BRANCH", body)
@@ -1179,7 +1179,7 @@ class NoRetestLibraryTests(unittest.TestCase):
 
     def test_given_a_push_when_planned_then_plan_is_told_it_is_a_push(self):
         body = self.lib.code[slice(*self.lib.functions["planChecks"])]
-        self.assertIn("\"YGG_PUSH=${mode == 'push' ? '1' : ''}\"", body)
+        self.assertIn("\"YGG_PUSH=${mode in ['push', 'refresh'] ? '1' : ''}\"", body)
         self.assertRegex(body, r'if \[ -n "\$YGG_PUSH" \]; then set -- "\$@" --push; fi')
         self.assertLess(body.index('--tested "$YGG_TMP/tested"; fi'), body.index('if [ -n "$YGG_PUSH" ]'))
 
@@ -1262,7 +1262,7 @@ class BuildNoticeLibraryTests(unittest.TestCase):
         self.assertEqual(callers, ["deployTo", "releasePullRequest", "releaseTag", "runChecks", "withBuildNotice"])
         body = lib.code[slice(*lib.functions["runChecks"])]
         self.assertRegex(body, r"List running = state\.plan\.findAll \{ it\.action == 'run' \}\.collect \{ it\.name \}\s*"
-                               r"if \(running\) \{\s*noticeStart\(")
+                               r"(//[^\n]*\n\s*)*if \(running && !state\.refresh\) \{\s*noticeStart\(")
         # Once per build: the first call sends it.
         body = lib.code[slice(*lib.functions["noticeStart"])]
         self.assertRegex(body, r"if \(env\.YGG_NOTICE_ID \|\| !noticesOn\(\)\) \{\s*return")
@@ -1290,6 +1290,61 @@ class BuildNoticeLibraryTests(unittest.TestCase):
         self.assertRegex(body, r"catch \(Exception problem\) \{\s*noticeEnd\('failed', failureText\(problem\)\)\s*"
                                r"throw problem")
         self.assertIn("env.YGG_NOTICE_SUBJECT = safeText(subject, 200)", body)
+
+
+class NightlyCacheRefreshLibraryTests(unittest.TestCase):
+    """develop's pushes mostly reuse their pull requests' passes and keep nothing in the package cache: develop's job
+    runs its checks once a night, reusing nothing, when develop moved since the last refresh."""
+
+    def setUp(self):
+        self.lib = library()
+
+    def test_given_the_job_properties_when_read_then_only_develop_with_checks_gets_the_nightly_trigger(self):
+        lib = self.lib
+        self.assertEqual(field_literal(lib, "CACHE_REFRESH_CRON"), ("'", "H H(4-7) * * *"))
+        body = lib.code[slice(*lib.functions["call"])]
+        self.assertIn("boolean refreshes = env.BRANCH_NAME == 'develop' && !env.CHANGE_ID && ctx.checks", body)
+        self.assertIn("pipelineTriggers(refreshes ? [cron(CACHE_REFRESH_CRON)] : []),", body)
+
+    def test_given_a_timer_build_of_develop_when_read_then_it_refreshes_and_deploys_nothing(self):
+        lib = self.lib
+        body = lib.code[slice(*lib.functions["refreshingCache"])]
+        self.assertIn("env.BRANCH_NAME == 'develop' && !env.CHANGE_ID", body)
+        self.assertIn("getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause')", body)
+        body = lib.code[slice(*lib.functions["branchBuild"])]
+        self.assertRegex(body, r"String branch = env\.BRANCH_NAME\s*if \(refreshingCache\(\)\) \{\s*"
+                               r"cacheRefresh\(ctx\)\s*return\s*\}")
+        reached = lib.reachable(*lib.functions["cacheRefresh"])
+        for forbidden in ("deployTo", "syncRepository", "releasePullRequest", "releaseTag"):
+            self.assertNotIn(forbidden, reached, forbidden)
+        self.assertIn("runChecks", reached)
+
+    def test_given_a_refresh_when_planned_then_it_reuses_nothing_and_counts_from_the_last_refresh(self):
+        lib = self.lib
+        body = lib.code[slice(*lib.functions["planChecks"])]
+        self.assertIn("String base = mode == 'refresh' ? lastCheckedCommit('YGG_CACHED_COMMIT') : lastCheckedCommit()", body)
+        self.assertIn("\"YGG_FRESH=${mode == 'refresh' ? '1' : ''}\"", body)
+        self.assertRegex(body, r'if \[ -n "\$YGG_FRESH" \]; then\s*: >"\$YGG_TMP/statuses"\s*elif ')
+        body = lib.code[slice(*lib.functions["cacheRefresh"])]
+        self.assertIn("state = prepare(ctx, 'refresh')", body)
+        # Kept by a passing check of develop: keepsPackages, unchanged.
+        self.assertIn("'develop'", lib.code[slice(*lib.functions["keepsPackages"])])
+
+    def test_given_a_refresh_when_its_checks_run_then_it_posts_only_theirs_and_starts_no_notice(self):
+        body = self.lib.code[slice(*self.lib.functions["runChecks"])]
+        self.assertRegex(body, r"if \(planned\.action != 'run'\) \{\s*(//[^\n]*\n\s*)*if \(state\.refresh\) \{\s*echo ")
+        self.assertIn("if (running && !state.refresh) {", body)
+
+    def test_given_a_refresh_when_it_ends_then_the_commits_it_counts_from_are_kept_and_a_failure_retries(self):
+        body = self.lib.code[slice(*self.lib.functions["cacheRefresh"])]
+        self.assertRegex(body, r"String checked = lastCheckedCommit\(\)\s*if \(checked\) \{\s*env\.YGG_CHECKED_COMMIT = checked")
+        self.assertRegex(body, r"if \(head == last\) \{\s*env\.YGG_CACHED_COMMIT = last\s*echo [^\n]*\n\s*return")
+        # Only after its checks passed: a failed night leaves the last refresh where it was.
+        self.assertLess(body.index("if (failed) {"), body.rindex("env.YGG_CACHED_COMMIT = head"))
+        self.assertRegex(body, r"withCommitLock\(ctx\) \{\s*state = prepare\(ctx, 'refresh'\)")
+        body = self.lib.code[slice(*self.lib.functions["lastCheckedCommit"])]
+        self.assertIn("String lastCheckedCommit(String variable = 'YGG_CHECKED_COMMIT')", self.lib.code)
+        self.assertIn("build.buildVariables?.get(variable)", body)
 
 
 class CiCapacityLibraryTests(unittest.TestCase):

@@ -16,6 +16,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `PIPELINE_TELEGRAM_CHAT_ID` (`off` for none). A notice Telegram does not take never fails a build. See
   [docs/setup.md](docs/setup.md#build-notices). **Upgrading:** nothing to do for the alerts' chat; `platform.sh up`
   on the DevOps Server turns them on.
+- **A nightly refresh of the package cache.** A push to `develop` reuses its pull request's passes and keeps
+  nothing in the cache, so it was refreshed only by `main`'s checks at a release, and pull requests started from the
+  last release's packages and compiled crates. `develop`'s job (every entry with checks) now runs once a night,
+  between 04:00 and 07:59 UTC, when `develop` moved since its last refresh: the checks whose `paths` changed since
+  then run on `develop`'s head without reusing anything, and keep what they downloaded and compiled. No deploy, no
+  sync, no start notice; a failure is told and retried the next night. See
+  [docs/setup.md](docs/setup.md#the-toolchain-cache). **Upgrading:** the trigger is a property `develop`'s build sets, so a
+  repository's refreshes start after its first build of `develop` on this release; its first refresh runs every
+  check once.
 
 ### Changed
 
