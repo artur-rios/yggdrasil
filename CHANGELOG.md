@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
 ### Added
 
 - **`ygg cache ls` and `ygg cache clear`: look at and empty the checks' caches.** `ls` lists each repository's
@@ -50,6 +52,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and per executor, and a compiler cache keys on absolute paths, so sccache could never reuse on a pull request what
   `develop`'s build kept. A `docker: true` check, and the branch policy, still see the host path. A script that
   wrote the agent's workspace path into its check should use `$PWD` instead.
+- **Checks that another check already does are dropped from the catalog.** The 12 .NET libraries keep
+  `coverage` only: their `ci/coverage.sh` now runs `ci/test.sh` (restore, `dotnet format`, the Release build)
+  before the tests. fortuna-api drops `check`, whose `scripts/openapi.py --check` its `test` now runs.
+  alexandria-ui keeps `test` and `integration`: `test` runs `ci/analyze.sh` first and `integration` ends with the
+  release build. chimera keeps `analyze-and-test`, `browser-tests`, `native-linux`, `container` and
+  `accessibility-performance`: `analyze-and-test` already ran the six contract checks' tests, and now also does
+  the extra steps of `build-contract` and `generated-library`. `docs/migration-checklist.md` ("Check names") says
+  which check does each dropped one's work. **Upgrading:** right after moving the pin, run
+  `python3 scripts/rules.py` with the owner's token for those 15 repositories (dotnet-configuration, dotnet-data,
+  dotnet-extensions, dotnet-jwt, dotnet-logging, dotnet-mediator, dotnet-messaging, dotnet-output,
+  dotnet-test-util, dotnet-util, dotnet-validation, dotnet-webapi-util, chimera, fortuna-api, alexandria-ui):
+  until it runs, their branch rules still require the dropped statuses, which nothing posts any more, and their
+  pull requests wait. The dropped definitions can then leave each repository's `yggdrasil.yml`; chimera's cleanup
+  also updates `REQUIRED_CHECKS` in `tool/validate_yggdrasil_contract.py`, so release chimera only after it.
+- **mosaic-ui, fortuna-api and fortuna-ui list their checks cheapest first.** A build's checks take the ci
+  agent's slots in the catalog's order and it stops at the first failure, so a quick check that fails now stops
+  the build before the long ones take slots. Branch rules compare the required checks as a set: nothing to apply.
 
 ## [0.18.0] - 2026-12-10
 
@@ -2024,7 +2043,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/artur-rios/yggdrasil/compare/v0.15.0...v0.16.0
