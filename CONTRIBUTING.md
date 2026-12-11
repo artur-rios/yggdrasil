@@ -27,7 +27,7 @@ What CI uses for each part of the repository:
 
 Jenkins runs the following as the checks of [`yggdrasil.yml`](yggdrasil.yml), `status`, `console` and `platform`
 (`ci/status.sh`, `ci/console.sh`, `ci/platform.sh`, each in its pinned image), on every pull request and every push
-to `develop`, `main` and `release/*`. The Windows console is built by the GitHub Actions job `Console (Windows)`
+to `develop` and `main` (a release reuses what `develop` passed). The Windows console is built by the GitHub Actions job `Console (Windows)`
 (`.github/workflows/ci.yml`) on the mirror, and Jenkins copies its result. Run the part you changed before opening a
 pull request, or its script in its image, as Jenkins does ([The pipeline](#the-pipeline)):
 

@@ -1753,10 +1753,10 @@ other instead (one lock per repository, so two releases never overlap).
 
 | Event | A repository **without** `yggdrasil.yml` | A repository **with** one |
 |---|---|---|
-| Pull request into `develop` (or, under the `basic` rules, into `main` or `master`) | Nothing (on GitHub the Branch Policy workflow and Actions check it) | `branch-policy`, then the job's checks (its catalog entry's `checks`), as statuses on the head commit; the build fails once all have reported if any failed. On Forgejo with a `mirror`, the `actionsChecks` are copied from GitHub Actions too ([below](#github-actions-and-the-skip)) |
+| Pull request into `develop` (or, under the `basic` rules, into `main` or `master`) | Nothing (on GitHub the Branch Policy workflow and Actions check it) | `branch-policy`, then the job's checks (its catalog entry's `checks`), as statuses on the head commit; the first failure stops the other checks and fails the build (`failFast: false` in `yggdrasil.yml`, or **Build with Parameters → `ALL_CHECKS`**, runs them all to their end). On Forgejo with a `mirror`, the `actionsChecks` are copied from GitHub Actions too ([below](#github-actions-and-the-skip)) |
 | Pull request into `main` from anything but `release/x.y.z` | Nothing | `branch-policy` fails it (a `basic` repository passes it) |
 | Release pull request `release/x.y.z` → `main` | GitHub: every GitHub Actions check waited for, each release environment deployed, then merged, tagged and released as before. Forgejo: the same steps without release files | The pipeline of [Releases](#releases) below: checks, GitHub Actions checks (or the skip), deploys, merge, tag, files, publication |
-| Push to `develop`, `main` or `release/*` (and `master` under the `basic` rules) | Deploys to the environments whose `trigger: branch` globs match | The job's checks first, and its `deploy.inputs` when it deploys (reused or skipped where the rules allow; on `develop`, a pass of the merged pull request's head is reused when the tree is the same); the deploys only if every check passed, and of the commit the checks saw |
+| Push to `develop` or `main` (and `master` under the `basic` rules), and to `release/*` when an environment deploys it | Deploys to the environments whose `trigger: branch` globs match | The job's checks first, and its `deploy.inputs` when it deploys (reused or skipped where the rules allow; on `develop` and `release/*`, a pass on a commit of the same tree is reused); the deploys only if every check passed, and of the commit the checks saw. A `release/*` push that deploys nothing runs no check: its release pull request reuses `develop`'s |
 | Push to another branch that a `branches` glob matches | Deploys | Deploys, with no checks |
 | Tag matching an owner-tagged entry's `tags`, at most a day old | The tag is read on the release agent and must be on `main`; nothing else happens | What the file declares: release files and/or NuGet packages ([Owner tags and NuGet](#owner-tags-and-nuget)) |
 | **Build with Parameters → `DEPLOY_TO`** | Deploys the branch to a `manual` or `branch` environment, no checks | The same |
@@ -1810,7 +1810,13 @@ request was up to date with `develop`: a check whose pass on a parent with the s
 posted `Passed in Jenkins on <short hash>, the same tree (plan <fingerprint>)` and not run again. Any check it
 cannot prove that way runs: one the pull request skipped by its `paths`, one that passed under another plan (a
 `renovate/*` build, which binds no credentials, or before a yggdrasil upgrade), one whose status somebody else
-posted. Only `develop` does this; `main`, `release/*`, `master` and tags always run every check. The deploys,
+posted. **A release reuses what `develop` passed** the same way: its branch is cut from `develop`'s head, so the
+push of `release/x.y.z` (checked only when an environment deploys it) and its release pull request reuse those
+passes, and only their `deploy.inputs` run. `main`, `master`, tags and other pull requests run every check; the
+push to `main` after a release's merge is the full run of the release. The builds of one commit take turns (a lock
+per repository and commit), so a release cut seconds after its merge waits for `develop`'s push and reuses its
+results instead of racing it; a library's job and its docs site's on `main` take turns too, and the library leaves
+`coverage` to the docs site, which runs it for its image. The deploys,
 `deploy.inputs` and `sync.inputs` are unchanged (those inputs still run, for their archives), but a reused check
 collects no `junit` or `archive` in the push's build (look in the pull request's build) and keeps nothing in the
 [package cache](#package-caches). The details: [Which checks run](catalog.md#which-checks-run).
