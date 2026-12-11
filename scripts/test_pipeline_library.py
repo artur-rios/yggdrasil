@@ -1227,7 +1227,9 @@ class CiCapacityLibraryTests(unittest.TestCase):
         self.assertEqual(field_literal(lib, "CI_CHECK_SLOTS"), ("'", "ci-check"))
         start, end = lib.functions["runCheck"]
         body = lib.code[start:end]
-        self.assertRegex(body, r"try \{\s*lock\(label: CI_CHECK_SLOTS, quantity: 1\) \{\s*node\('ci'\) \{")
+        self.assertRegex(body, r"try \{\s*lock\(label: CI_CHECK_SLOTS, quantity: 1\) \{\s*"
+                               r"reportStatus\(ctx\.repo, state\.sha, 'pending', check\.name, 'Running in Jenkins'\)\s*"
+                               r"node\('ci'\) \{")
         locks = [(a, b) for a, b in lib.call_blocks("lock") if start <= a <= end]
         self.assertEqual(len(locks), 1, "runCheck takes one slot")
         ci = [(a, b) for label, a, b in lib.node_blocks() if label == "'ci'" and start <= a <= end]
@@ -1237,6 +1239,22 @@ class CiCapacityLibraryTests(unittest.TestCase):
         # check with its reason, not a build that stops before the other checks have reported.
         self.assertLess(body.index("try {"), body.index("lock(label: CI_CHECK_SLOTS"))
         self.assertLess(body.index("lock(label: CI_CHECK_SLOTS"), body.index("catch (Exception failure)"))
+
+    def test_given_a_planned_check_when_it_waits_for_a_slot_then_its_status_says_waiting_not_running(self):
+        # The slots are shared by every build: a check is "Running in Jenkins" only once it has one, so the
+        # status's time from there is the check's own and the wait before it shows as a wait.
+        lib = self.lib
+        body = lib.code[slice(*lib.functions["runChecks"])]
+        self.assertIn("reportStatus(ctx.repo, state.sha, 'pending', planned.name, 'Waiting for a ci slot')", body)
+        self.assertNotIn("Running in Jenkins", body)
+        self.assertLess(body.index("Waiting for a ci slot"), body.index("branches[planned.name] = {"))
+        start, end = lib.functions["runCheck"]
+        running = lib.code.index("'Running in Jenkins'", start)
+        self.assertLess(running, end)
+        self.assertTrue(lib.inside(running, [(a, b) for a, b in lib.call_blocks("lock") if start <= a <= end]))
+        self.assertFalse(lib.inside(running, [(a, b) for _, a, b in lib.agent_blocks()]),
+                         "posted from the controller, never inside a node")
+        self.assertEqual(lib.code.count("'Running in Jenkins'"), 1)
 
     def test_given_the_ci_check_slots_when_read_then_no_node_block_waits_for_one(self):
         # A lock taken inside node() would hold the executor while it waits: what the slots are there to avoid.
