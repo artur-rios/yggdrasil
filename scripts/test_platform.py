@@ -59,6 +59,8 @@ class PlatformTests(unittest.TestCase):
                           'echo "FORGE_JENKINS_USER=${FORGE_JENKINS_USER:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "GITHUB_READ_APP_KEY_FILE=${GITHUB_READ_APP_KEY_FILE:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "NUGET_API_KEY_FILE=${NUGET_API_KEY_FILE:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          'echo "YGG_PIPELINE_TELEGRAM_CHAT=${YGG_PIPELINE_TELEGRAM_CHAT:-}" >>"$FAKE_DOCKER_LOG"\n'
+                          'echo "YGG_PIPELINE_TELEGRAM_TOKEN=${YGG_PIPELINE_TELEGRAM_TOKEN:+set}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "JENKINS_CREDENTIALS_DIR=${JENKINS_CREDENTIALS_DIR:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_JENKINS_CREDENTIALS_FILE=${YGG_JENKINS_CREDENTIALS_FILE:-}" >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_JENKINS_CREDENTIALS_HASH=${YGG_JENKINS_CREDENTIALS_HASH:-}" >>"$FAKE_DOCKER_LOG"\n'
@@ -1016,6 +1018,39 @@ class PlatformTests(unittest.TestCase):
             self.assertRegex(calls, r"YGG_CASC_CONFIG=/etc/jenkins/casc\.yaml,[^\n]*,/etc/jenkins/casc\.nuget\.yaml\n")
             # Compose reads the setting from the env file itself; platform.sh leaves it alone.
             self.assertNotIn("NUGET_API_KEY_FILE=/dev/null", calls)
+
+    TELEGRAM = "TELEGRAM_BOT_TOKEN=123456:ABC-def_ghi\nTELEGRAM_CHAT_ID=-1001234\n"
+
+    def test_given_no_telegram_when_up_then_jenkins_sends_no_build_notices(self):
+        result = self.up(self.JENKINS + self.GITHUB_APP)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.docker_calls()
+        self.assertNotIn("casc.telegram.yaml", calls)
+        self.assertIn("YGG_PIPELINE_TELEGRAM_CHAT=\n", calls)
+        self.assertIn("YGG_PIPELINE_TELEGRAM_TOKEN=\n", calls)
+
+    def test_given_the_alerts_bot_when_up_then_jenkins_tells_the_alerts_chat_unless_another_is_named(self):
+        for extra, chat in (("", "-1001234"), ("PIPELINE_TELEGRAM_CHAT_ID=@builds_channel\n", "@builds_channel")):
+            self.log.unlink(missing_ok=True)
+            result = self.up(self.JENKINS + self.GITHUB_APP + self.TELEGRAM + extra)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = self.docker_calls()
+            self.assertRegex(calls, r"YGG_CASC_CONFIG=/etc/jenkins/casc\.yaml,[^\n]*,/etc/jenkins/casc\.telegram\.yaml\n")
+            self.assertIn(f"YGG_PIPELINE_TELEGRAM_CHAT={chat}\n", calls)
+            self.assertIn("YGG_PIPELINE_TELEGRAM_TOKEN=set\n", calls)
+
+    def test_given_the_notices_chat_off_when_up_then_jenkins_sends_none_and_holds_no_token(self):
+        result = self.up(self.JENKINS + self.GITHUB_APP + self.TELEGRAM + "PIPELINE_TELEGRAM_CHAT_ID=off\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.docker_calls()
+        self.assertNotIn("casc.telegram.yaml", calls)
+        self.assertIn("YGG_PIPELINE_TELEGRAM_TOKEN=\n", calls)
+
+    def test_given_a_notices_chat_that_is_no_chat_when_up_then_it_is_refused(self):
+        result = self.up(self.JENKINS + self.GITHUB_APP + self.TELEGRAM + "PIPELINE_TELEGRAM_CHAT_ID=builds-room\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the build notices' chat is 'builds-room'", result.stderr)
+        self.assertEqual(self.docker_calls(), "")
 
     def credentials_dir(self, **files):
         directory = self.temp / "jenkins-credentials"

@@ -534,6 +534,9 @@ services:
       # address and the user the write token belongs to. Unused on GitHub.
       FORGE_URL: ${FORGE_URL:-https://github.com}
       FORGE_JENKINS_USER: ${FORGE_JENKINS_USER:-jenkins}
+      # The build notices' chat and bot token, read by casc.telegram.yaml; empty unless platform.sh turned them on.
+      YGG_PIPELINE_TELEGRAM_CHAT: ${YGG_PIPELINE_TELEGRAM_CHAT:-}
+      YGG_PIPELINE_TELEGRAM_TOKEN: ${YGG_PIPELINE_TELEGRAM_TOKEN:-}
       # The yggdrasil release tag every pipeline loads the library at; required with this profile
       # (checked by scripts/platform.sh, which compose.yml cannot do for one profile).
       YGGDRASIL_LIBRARY_VERSION: ${YGGDRASIL_LIBRARY_VERSION:-}
@@ -544,6 +547,7 @@ services:
       - ./jenkins/controller/casc.github-app.yaml:/etc/jenkins/casc.github-app.yaml:ro
       - ./jenkins/controller/casc.github-read.yaml:/etc/jenkins/casc.github-read.yaml:ro
       - ./jenkins/controller/casc.nuget.yaml:/etc/jenkins/casc.nuget.yaml:ro
+      - ./jenkins/controller/casc.telegram.yaml:/etc/jenkins/casc.telegram.yaml:ro
       # The one Jenkinsfile of the installation, loaded into Config File Provider by casc.yaml: every job
       # runs it, never the repository's own.
       - ../jenkins/Jenkinsfile.default:/etc/jenkins/Jenkinsfile.default:ro

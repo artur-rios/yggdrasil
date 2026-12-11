@@ -181,15 +181,17 @@ class Library:
     def called(self, start, end):
         return {name for name in CALL.findall(self.masked[start:end])}
 
-    def reachable(self, start, end):
-        """Every name called from the span, following the library's own functions transitively."""
+    def reachable(self, start, end, leaving_out=()):
+        """Every name called from the span, following the library's own functions transitively, but not into
+        those in leaving_out (they are still named)."""
         seen, todo = set(), list(self.called(start, end))
         while todo:
             name = todo.pop()
             if name in seen:
                 continue
             seen.add(name)
-            todo.extend(self.calls.get(name, ()))
+            if name not in leaving_out:
+                todo.extend(self.calls.get(name, ()))
         return seen
 
     def code_reached(self, start, end, leaving_out=()):
@@ -409,10 +411,11 @@ class PipelineLibraryTests(unittest.TestCase):
             if body in FORGE_CREDENTIAL_IDS:
                 self.assertEqual(lib.function_at(start), "forgeCredential",
                                  f"line {lib.line(start)}: credential id '{body}' outside forgeCredential()")
-        # withCredentials only in the three binding helpers: the forge's token, a check's allow-listed ids,
-        # and the NuGet key.
+        # withCredentials only in the four binding helpers: the forge's token, a check's allow-listed ids,
+        # the NuGet key and the build notices' bot.
         for match in re.finditer(r"\bwithCredentials\s*\(", lib.masked):
-            self.assertIn(lib.function_at(match.start()), ("withForgeToken", "withCheckCredentials", "withNugetKey"),
+            self.assertIn(lib.function_at(match.start()), ("withForgeToken", "withCheckCredentials", "withNugetKey",
+                                                            "telegram"),
                           f"line {lib.line(match.start())}: withCredentials outside the binding helpers")
         # Every credentialsId names forgeCredential(...), except the check bindings, whose ids the plan gives
         # and withCheckCredentials checks against the catalog entry first, and the NuGet key's fixed id.
@@ -422,6 +425,9 @@ class PipelineLibraryTests(unittest.TestCase):
                 continue
             if function == "withNugetKey":
                 self.assertTrue(lib.code.startswith("NUGET_CREDENTIAL,", match.end()), f"line {lib.line(match.start())}")
+                continue
+            if function == "telegram":
+                self.assertTrue(lib.code.startswith("NOTICE_CREDENTIAL,", match.end()), f"line {lib.line(match.start())}")
                 continue
             self.assertTrue(lib.code.startswith("forgeCredential(", match.end()),
                             f"line {lib.line(match.start())}: credentialsId not from forgeCredential()")
@@ -458,10 +464,12 @@ class PipelineLibraryTests(unittest.TestCase):
             self.assertIn(lib.function_at(match.start()), ("reportStatus", "onPublishAgent"),
                           f"line {lib.line(match.start())}: the write credential outside reportStatus()/onPublishAgent()")
         self.assertRegex(lib.code[slice(*lib.functions["reportStatus"])], r"withForgeToken\(\s*'write'")
-        # reportStatus posts with httpRequest, and nothing else does.
+        # reportStatus posts with httpRequest, and only telegram (the build notices, which never binds a forge
+        # credential) does too.
         for match in re.finditer(r"\bhttpRequest\s*\(", lib.masked):
-            self.assertEqual(lib.function_at(match.start()), "reportStatus",
-                             f"line {lib.line(match.start())}: httpRequest outside reportStatus()")
+            self.assertIn(lib.function_at(match.start()), ("reportStatus", "telegram"),
+                          f"line {lib.line(match.start())}: httpRequest outside reportStatus()/telegram()")
+        self.assertNotIn("withForgeToken", lib.code[slice(*lib.functions["telegram"])])
 
     def test_given_ci_node_blocks_when_read_then_none_binds_the_github_app(self):
         # The ci agent runs the repositories' check code: the GitHub App's token (which can write to the
@@ -1036,8 +1044,8 @@ class ToolchainCacheLibraryTests(unittest.TestCase):
         body = self.lib.code[slice(*self.lib.functions["call"])]
         self.assertIn("booleanParam(name: 'CLEAR_CACHE', defaultValue: false,", body)
         body = self.lib.code[slice(*self.lib.functions["runChecks"])]
-        self.assertRegex(body, r"if \(params\.CLEAR_CACHE as boolean\) \{\s*clearPackageCache\(ctx\)\s*\}\s*"
-                               r"Map branches = \[:\]")
+        self.assertRegex(body, r"if \(params\.CLEAR_CACHE as boolean\) \{\s*clearPackageCache\(ctx\)\s*\}")
+        self.assertLess(body.index("clearPackageCache(ctx)"), body.index("Map branches = [:]"))
         body = self.lib.code[slice(*self.lib.functions["clearPackageCache"])]
         self.assertIn('python3 -I yggdrasil/scripts/package_cache.py clear "$YGG_TOOLCHAIN_CACHE" "$YGG_SCOPE"', body)
         self.assertIn('"YGG_SCOPE=${ctx.repo}"', body)
@@ -1210,6 +1218,78 @@ class FailFastLibraryTests(unittest.TestCase):
         # Posted from the controller, after the node: the write credential never reaches an agent.
         self.assertFalse(any(na <= body.index("Stopped before") + self.lib.functions["runCheck"][0] <= nb
                              for _, na, nb in self.lib.node_blocks()))
+
+
+class BuildNoticeLibraryTests(unittest.TestCase):
+    """The build notices (Telegram): a build that runs a check, deploys or releases says it started and how it
+    ended; any build that fails says so. Sent from the controller only, with a credential of their own, and never
+    able to fail or stop a build."""
+
+    def setUp(self):
+        self.lib = library()
+
+    def test_given_the_notices_when_read_then_their_credential_is_a_fixed_id_bound_by_telegram_alone(self):
+        lib = self.lib
+        self.assertEqual(field_literal(lib, "NOTICE_CREDENTIAL"), ("'", "pipeline-telegram"))
+        for start, _, _, body in lib.strings:
+            if body == "pipeline-telegram":
+                self.assertIsNone(lib.function_at(start), f"line {lib.line(start)}: the id outside its field")
+        self.assertEqual(len(re.findall(r"\bNOTICE_CREDENTIAL\b", lib.masked)), 3,
+                         "the field, noticesOn's lookup and telegram's binding")
+        body = lib.code[slice(*lib.functions["telegram"])]
+        self.assertIn("usernamePassword(credentialsId: NOTICE_CREDENTIAL, usernameVariable: 'YGG_TELEGRAM_CHAT',", body)
+        self.assertIn('"${TELEGRAM_API}/bot${env.YGG_TELEGRAM_TOKEN}/sendMessage"', body)
+        self.assertIn("consoleLogResponseBody: false, quiet: true", body)
+
+    def test_given_node_blocks_when_read_then_none_reaches_a_notice(self):
+        # The token, like the forge's write token, never reaches an agent: every notice is sent from the controller.
+        lib = self.lib
+        for label, a, b in lib.node_blocks():
+            reached = lib.reachable(a, b)
+            for name in ("telegram", "noticeStart", "noticeEnd", "withBuildNotice"):
+                self.assertNotIn(name, reached, f"line {lib.line(a)}: node({label}) reaches {name}")
+
+    def test_given_telegram_when_it_fails_then_the_build_goes_on_but_a_stop_still_stops_it(self):
+        body = self.lib.code[slice(*self.lib.functions["telegram"])]
+        self.assertRegex(body, r"catch \(FlowInterruptedException interruption\) \{\s*throw interruption\s*\}\s*"
+                               r"catch \(Exception problem\) \{\s*echo ")
+        self.assertNotIn("error ", body)
+        self.assertNotIn("error(", body)
+
+    def test_given_a_build_when_read_then_it_starts_a_notice_only_where_it_does_something(self):
+        lib = self.lib
+        callers = sorted({lib.function_at(m.start()) for m in re.finditer(r"(?<!void )\bnoticeStart\(", lib.masked)})
+        self.assertEqual(callers, ["deployTo", "releasePullRequest", "releaseTag", "runChecks", "withBuildNotice"])
+        body = lib.code[slice(*lib.functions["runChecks"])]
+        self.assertRegex(body, r"List running = state\.plan\.findAll \{ it\.action == 'run' \}\.collect \{ it\.name \}\s*"
+                               r"if \(running\) \{\s*noticeStart\(")
+        # Once per build: the first call sends it.
+        body = lib.code[slice(*lib.functions["noticeStart"])]
+        self.assertRegex(body, r"if \(env\.YGG_NOTICE_ID \|\| !noticesOn\(\)\) \{\s*return")
+        # A deploy that waits for approval says so before it waits.
+        body = lib.code[slice(*lib.functions["deployTo"])]
+        self.assertLess(body.index("noticeStart("), body.index("input message:"))
+
+    def test_given_a_quiet_build_when_it_ends_then_only_a_failure_is_told_and_a_started_one_gets_a_reply(self):
+        body = self.lib.code[slice(*self.lib.functions["noticeEnd"])]
+        self.assertRegex(body, r"if \(!started && outcome != 'failed'\) \{\s*return")
+        self.assertIn("fields.reply_parameters = [message_id: env.YGG_NOTICE_ID as long", body)
+
+    def test_given_every_job_when_read_then_its_end_is_told_and_a_timeout_or_stop_is_one_too(self):
+        lib = self.lib
+        for function in ("call", "releaseResume", "actionsRelease", "tagCheck"):
+            self.assertIn("withBuildNotice", lib.calls[function], function)
+        body = lib.code[slice(*lib.functions["call"])]
+        self.assertLess(body.index("withBuildNotice("), body.index("timeout(time: 4"))
+        body = lib.code[slice(*lib.functions["tagCheck"])]
+        self.assertLess(body.index("withBuildNotice("), body.index("loadCatalog()"))
+        self.assertLess(body.index("withBuildNotice("), body.index("Repair a moved or deleted tag"))
+        body = lib.code[slice(*lib.functions["withBuildNotice"])]
+        self.assertRegex(body, r"catch \(FlowInterruptedException interruption\) \{\s*noticeEnd\('stopped', "
+                               r"interruptionText\(interruption\)\)\s*throw interruption")
+        self.assertRegex(body, r"catch \(Exception problem\) \{\s*noticeEnd\('failed', failureText\(problem\)\)\s*"
+                               r"throw problem")
+        self.assertIn("env.YGG_NOTICE_SUBJECT = safeText(subject, 200)", body)
 
 
 class CiCapacityLibraryTests(unittest.TestCase):
@@ -2258,7 +2338,8 @@ class TagCheckLibraryTests(unittest.TestCase):
         code = lib.code_reached(start, end, leaving_out=("forgeCredential", "withForgeToken"))
         self.assertEqual(set(re.findall(r"withForgeToken\(\s*'(\w+)'", code)), {"read"})
         self.assertNotRegex(code, r"forgeCredential\(\s*'(?:write|github)'")
-        reached = lib.reachable(start, end)
+        # Its only request of its own is the failure notice (telegram, the notices' bot, no forge credential).
+        reached = lib.reachable(start, end, leaving_out=("telegram",))
         for forbidden in ("reportStatus", "httpRequest", "github", "githubLook", "withCheckCredentials", "withNugetKey",
                           "ensureTag", "mergeAndTag", "publishRelease"):
             self.assertNotIn(forbidden, reached, forbidden)
