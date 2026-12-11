@@ -690,6 +690,34 @@ class PackageCacheRunTests(RunCheckHarness):
         for name in ("CARGO_HOME", "RUSTUP_HOME", "RUSTC_WRAPPER", "CARGO_INCREMENTAL"):
             self.assertFalse([s for s in settings if s.startswith(name + "=")], f"{name} is the check's to set")
 
+    def test_given_a_scope_when_run_then_the_download_cache_is_named(self):
+        result = self.run_with("--scope", "orpheus")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(["-e", "YGG_DOWNLOAD_CACHE=/opt/yggdrasil/cache/downloads"], self.pairs())
+
+    def test_given_a_scope_when_a_check_runs_then_it_sees_its_workspace_at_the_same_path_on_every_branch(self):
+        # A compiler cache keys on absolute paths: every branch's workspace is another directory on the agent, but
+        # the check sees /workspace, so a pull request hits what develop's build kept.
+        result = self.run_with("--scope", "orpheus")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(["-v", f"{self.workspace}:/workspace"], self.pairs())
+        self.assertIn(["-w", "/workspace"], self.pairs())
+        self.assertNotIn(["-v", f"{self.workspace}:{self.workspace}"], self.pairs())
+
+    def test_given_a_scope_and_the_engine_when_a_check_runs_then_it_sees_its_workspace_where_it_is(self):
+        # What a --docker check starts or builds takes host paths, which the engine resolves.
+        socket = self.root / "docker.sock"
+        socket.touch()
+        result = self.run_with("--scope", "orpheus", "--docker", YGG_DOCKER_SOCKET=str(socket),
+                               TESTCONTAINERS_HOST_OVERRIDE="10.0.0.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(["-v", f"{self.workspace}:{self.workspace}"], self.pairs())
+        self.assertIn(["-w", str(self.workspace)], self.pairs())
+
+    def test_given_no_scope_when_a_check_runs_then_it_sees_its_workspace_where_it_is(self):
+        self.assertEqual(self.run_with().returncode, 0)
+        self.assertIn(["-v", f"{self.workspace}:{self.workspace}"], self.pairs())
+
     def test_given_no_scope_when_run_then_no_rust_cache_is_named(self):
         self.assertEqual(self.run_with().returncode, 0)
         settings = " ".join(b for a, b in self.pairs() if a == "-e")

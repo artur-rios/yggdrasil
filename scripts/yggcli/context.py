@@ -55,6 +55,10 @@ class Context:
         """The ids of the catalog's `repositories`, the git repositories that are not applications."""
         return [r["id"] for r in catalog_module().repositories(self.catalog())]
 
+    def repository_names(self):
+        """Every git repository of the catalog, applications' included: the names of the ci agent's package caches."""
+        return list(catalog_module().repository_names(self.catalog()))
+
     def app_environments(self, application):
         return [e["id"] for e in catalog_module().resolve(self.catalog(), application)]
 

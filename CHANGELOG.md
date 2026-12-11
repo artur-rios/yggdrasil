@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`ygg cache ls` and `ygg cache clear`: look at and empty the checks' caches.** `ls` lists each repository's
+  package cache (size, age, last use), the Flutter SDKs and the ci engine's disk use; `clear <repository>` or
+  `clear --all` empties package caches, and `--docker` the engine's build cache. Safe while checks run: a running
+  check keeps the snapshot it started from. Run by the admin, as `ci` (`scripts/cache.sh`). See
+  [docs/cli.md](docs/cli.md#caches).
+- **A download cache for what a check's script fetches itself.** A check with a package cache now also gets
+  `YGG_DOWNLOAD_CACHE` (`/opt/yggdrasil/cache/downloads`), kept like the rest, for a JDK, a browser or a tool's
+  release that the script checks against its pinned checksum before each use.
+
+### Changed
+
+- **A check with a package cache sees its checkout at `/workspace`.** The agent's workspace path differs per branch
+  and per executor, and a compiler cache keys on absolute paths, so sccache could never reuse on a pull request what
+  `develop`'s build kept. A `docker: true` check, and the branch policy, still see the host path. A script that
+  wrote the agent's workspace path into its check should use `$PWD` instead.
+
 ## [0.18.0] - 2026-12-10
 
 ### Added
