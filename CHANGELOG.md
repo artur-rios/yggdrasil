@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **`YGG_CPUS` is documented as a ceiling, not a share.** Up to four checks run at once and each may use all of
+  it, so docs/catalog.md no longer suggests one Playwright worker per CPU: a suite of browsers gets half, and a
+  unit test runner keeps the whole. chimera's `browser-tests` timed out in all three browsers with a worker per
+  CPU while the other slots were busy. **Upgrading:** nothing to do; a repository whose browser or end-to-end
+  suite passes `--workers=$YGG_CPUS` can halve it.
+
 ## [0.20.0] - 2026-12-11
 
 ### Added
