@@ -94,6 +94,22 @@ class RunCheckTests(RunCheckHarness):
         # The image, then the command with its own arguments, last.
         self.assertEqual(arguments[arguments.index("node:22"):], ["node:22", "npm", "test"])
 
+    def test_given_cpus_when_run_then_the_container_is_limited_and_told_how_many(self):
+        result = self.run_check("unit", "img", str(self.workspace), "--cpus", "6", "--", "make")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for pair in (["--cpus", "6"], ["-e", "YGG_CPUS=6"], ["-e", "PYTEST_XDIST_AUTO_NUM_WORKERS=6"]):
+            self.assertIn(pair, self.pairs(), pair)
+
+    def test_given_no_cpus_when_run_then_the_container_is_not_limited(self):
+        self.assertEqual(self.run_check("unit", "img", str(self.workspace), "--", "make").returncode, 0)
+        self.assertNotIn("--cpus", self.docker_arguments())
+        self.assertFalse([b for a, b in self.pairs() if a == "-e" and b.startswith("YGG_CPUS=")])
+
+    def test_given_cpus_that_are_not_a_whole_number_when_run_then_it_is_a_usage_error(self):
+        for value in ("0", "1.5", "-1", "six", "1000", "--"):
+            result = self.run_check("unit", "img", str(self.workspace), "--cpus", value, "--", "make")
+            self.assertEqual(result.returncode, 2, value)
+
     def test_given_a_command_with_flags_when_run_then_they_reach_the_container_untouched(self):
         # Everything after `--` belongs to the check, including words that look like this script's options.
         result = self.run_check("unit", "img", str(self.workspace), "--", "sh", "-c", "echo --docker")

@@ -310,6 +310,7 @@ Fill it in as that file says:
 | `YGG_AGENT_WORKDIR` | Absolute, owned by the user: `/home/ci/agent` for `ci`, `/home/release/agent` for `release`. Mounted at the same path in the agent and on the host, so a check's `docker run -v $WORKSPACE:…` finds the same directory in the engine. Also empty in the template |
 | `TESTCONTAINERS_HOST_OVERRIDE` | **Optional**, commented out in the template. Where a check's Testcontainers reaches the containers it starts; see below |
 | `YGG_TOOLCHAIN_CACHE` | **Optional**, `ci` only, commented out in the template. Where the checks get their pinned Flutter SDK: `/home/ci/agent/toolchains`; see below |
+| `YGG_CHECK_CPUS` | **Optional**, commented out in the template. The CPUs each check may use (`docker run --cpus`, and `YGG_CPUS` for its scripts: [catalog.md](catalog.md#repository-pipeline-file)). Unset, the `ci` agent gives each check 6, the `ci` user's whole share, so a tool starts 6 jobs instead of one per host CPU; `0` is no limit. The release agent's steps are never limited |
 
 An empty or missing variable stops `agent.sh` before anything starts, and says which, except the optional ones. The
 Compose project is

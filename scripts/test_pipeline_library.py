@@ -606,6 +606,11 @@ class PipelineLibraryTests(unittest.TestCase):
             if lib.function_at(start) == "tagCheck":
                 self.assertNotIn("checkoutCommit", lib.reachable(start, end), where)
                 continue
+            # CLEAR_CACHE's block runs yggdrasil's own package_cache.py: nothing of the repository is checked out.
+            if lib.function_at(start) == "clearPackageCache":
+                self.assertNotIn("checkoutCommit", lib.reachable(start, end), where)
+                self.assertIn("checkoutTools", lib.reachable(start, end), where)
+                continue
             self.assertIn("checkoutCommit", lib.reachable(start, end), f"{where} checks out nothing")
         # The commit is known on the controller, from the build's revision, before any ci checkout.
         start, end = lib.functions["prepare"]
@@ -1024,8 +1029,27 @@ class ToolchainCacheLibraryTests(unittest.TestCase):
             for word in ("--toolchains", "YGG_TOOLCHAIN_CACHE", "--scope", "--promote", "keepsPackages"):
                 self.assertNotIn(word, body, f"{function} gets the toolchain cache")
         for match in re.finditer(r"YGG_TOOLCHAIN_CACHE|--toolchains", self.lib.code):
-            self.assertIn(self.lib.function_at(match.start()), {"runCheck", "branchPolicy"},
+            self.assertIn(self.lib.function_at(match.start()), {"runCheck", "branchPolicy", "clearPackageCache"},
                           f"line {self.lib.line(match.start())}")
+
+    def test_given_clear_cache_when_a_build_runs_checks_then_the_repository_s_cache_is_emptied_first(self):
+        body = self.lib.code[slice(*self.lib.functions["call"])]
+        self.assertIn("booleanParam(name: 'CLEAR_CACHE', defaultValue: false,", body)
+        body = self.lib.code[slice(*self.lib.functions["runChecks"])]
+        self.assertRegex(body, r"if \(params\.CLEAR_CACHE as boolean\) \{\s*clearPackageCache\(ctx\)\s*\}\s*"
+                               r"Map branches = \[:\]")
+        body = self.lib.code[slice(*self.lib.functions["clearPackageCache"])]
+        self.assertIn('python3 -I yggdrasil/scripts/package_cache.py clear "$YGG_TOOLCHAIN_CACHE" "$YGG_SCOPE"', body)
+        self.assertIn('"YGG_SCOPE=${ctx.repo}"', body)
+        # Never a check slot: a few seconds on an executor, like the other short steps.
+        self.assertNotIn("CI_CHECK_SLOTS", body)
+        self.assertNotIn("--promote", body)
+
+    def test_given_a_check_when_run_then_it_gets_the_agent_s_cpus_and_no_release_step_does(self):
+        body = self.lib.code[slice(*self.lib.functions["runCheck"])]
+        self.assertIn('if [ -n "${YGG_CHECK_CPUS:-}" ]; then set -- "$@" --cpus "$YGG_CHECK_CPUS"; fi', body)
+        for match in re.finditer(r"YGG_CHECK_CPUS|--cpus", self.lib.code):
+            self.assertEqual(self.lib.function_at(match.start()), "runCheck", f"line {self.lib.line(match.start())}")
 
 
 class TestedTreeLibraryTests(unittest.TestCase):

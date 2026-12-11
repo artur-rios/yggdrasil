@@ -69,6 +69,22 @@ if [[ -n "$YGG_TOOLCHAIN_CACHE" ]]; then
 fi
 export YGG_TOOLCHAIN_CACHE
 
+# How many CPUs each check may use (run-check.sh --cpus; the pipeline library passes it for a check, never for a
+# release step): agent.env's YGG_CHECK_CPUS, else, on the ci agent, CHECK_CPUS: the ci user's whole share (its
+# slice's CPUQuota, machine_limits_content in machine.sh), so a check alone still has all of it, and a tool that
+# sizes itself from the CPUs it may use starts that many jobs instead of one per host CPU. 0: no limit.
+CHECK_CPUS=6
+# shellcheck source=/dev/null
+YGG_CHECK_CPUS=$(unset YGG_CHECK_CPUS; set -a; . "$env_file"; echo "${YGG_CHECK_CPUS:-}") \
+  || die "cannot read $env_file: it must be shell-style NAME=value lines (template: env/agent.env.example)"
+[[ -z "$YGG_CHECK_CPUS" || "$YGG_CHECK_CPUS" =~ ^(0|[1-9][0-9]{0,2})$ ]] \
+  || die "YGG_CHECK_CPUS in $env_file must be a whole number of CPUs (0: no limit), not '$YGG_CHECK_CPUS'"
+if [[ -z "$YGG_CHECK_CPUS" && "$JENKINS_AGENT_NAME" != release ]]; then
+  YGG_CHECK_CPUS=$CHECK_CPUS
+fi
+[[ "$YGG_CHECK_CPUS" != 0 ]] || YGG_CHECK_CPUS=""
+export YGG_CHECK_CPUS
+
 compose() {
   docker compose -p "yggdrasil-agent-$JENKINS_AGENT_NAME" --env-file "$env_file" \
     -f "$root/platform/build-agent.yml" "$@"

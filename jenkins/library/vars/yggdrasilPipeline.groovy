@@ -300,6 +300,8 @@ def call(Map config = [:]) {
              description: 'Deploy this branch to an environment with trigger: manual or branch, and leave it running if it is on demand. Empty: only what the branch triggers.'),
       booleanParam(name: 'ALL_CHECKS', defaultValue: false,
                    description: 'Run every check to its end even when one fails (the build stops at the first failure otherwise, unless yggdrasil.yml says failFast: false).'),
+      booleanParam(name: 'CLEAR_CACHE', defaultValue: false,
+                   description: "Empty this repository's package cache on the ci agent before the checks run: they, and the builds after them, download everything again until a passing push to develop or main fills it. For a build that a cached package or compiler output may be breaking. A check of another build that is running keeps what it started with."),
     ]),
   ])
 
@@ -929,6 +931,9 @@ List runChecks(Map ctx, Map state) {
       echo 'Nothing to check: the catalog entry of this job names no checks, and this build needs no deploy.inputs.'
       return
     }
+    if (params.CLEAR_CACHE as boolean) {
+      clearPackageCache(ctx)
+    }
     Map branches = [:]
     for (Map check : state.plan) {
       Map planned = check
@@ -973,6 +978,29 @@ List runChecks(Map ctx, Map state) {
   return failed.sort()
 }
 
+// CLEAR_CACHE: empties the repository's package cache on the ci agent (scripts/package_cache.py clear) before this
+// build's checks, so they start from nothing, and so does every build after them until a passing push keeps a new
+// snapshot. A check of another build that is running keeps the snapshot it started from. A short step: it takes no
+// check slot, only an executor for a few seconds, and runs nothing of the repository's.
+void clearPackageCache(Map ctx) {
+  node('ci') {
+    try {
+      checkoutTools()
+      withEnv(["YGG_SCOPE=${ctx.repo}"]) {
+        sh(script: '''
+          if [ -z "${YGG_TOOLCHAIN_CACHE:-}" ]; then
+            echo "CLEAR_CACHE: the ci agent keeps no package cache (no YGG_TOOLCHAIN_CACHE in its agent.env)"
+          else
+            python3 -I yggdrasil/scripts/package_cache.py clear "$YGG_TOOLCHAIN_CACHE" "$YGG_SCOPE"
+          fi
+        ''')
+      }
+    } finally {
+      cleanWs()
+    }
+  }
+}
+
 // Whether an interruption is the parallel step's failFast stopping the other branches after one failed.
 @NonCPS
 boolean stoppedByFailFast(FlowInterruptedException interruption) {
@@ -1005,11 +1033,13 @@ boolean runCheck(Map ctx, Map state, Map check) {
               // toolchain cache is the ci agent's own (agent.env's YGG_TOOLCHAIN_CACHE; the release agent has
               // none): only a check and the branch policy are given it, never a release step. A check also gets its
               // repository's package cache (--scope), and keeps what it downloaded there only on a push to a
-              // protected branch (--promote, keepsPackages).
+              // protected branch (--promote, keepsPackages). The CPUs it may use are the ci agent's YGG_CHECK_CPUS
+              // (scripts/agent.sh: the ci user's share unless agent.env says otherwise), --cpus.
               code = sh(script: '''
                 set --
                 if [ -n "$YGG_CHECK_DOCKER" ]; then set -- "$@" --docker; fi
                 if [ -n "$YGG_CHECK_ENV_FILE" ]; then set -- "$@" --env-file "$YGG_CHECK_ENV_FILE"; fi
+                if [ -n "${YGG_CHECK_CPUS:-}" ]; then set -- "$@" --cpus "$YGG_CHECK_CPUS"; fi
                 if [ -n "${YGG_TOOLCHAIN_CACHE:-}" ]; then
                   set -- "$@" --toolchains "$YGG_TOOLCHAIN_CACHE" --scope "$YGG_CHECK_SCOPE"
                   if [ -n "$YGG_CHECK_PROMOTE" ]; then set -- "$@" --promote; fi

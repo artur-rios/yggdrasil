@@ -11,8 +11,8 @@ chunks (a class; a class of more than CHUNK tests into pieces of CHUNK, so the s
 worker), and runs the chunks as separate `python3 -m unittest <test ids>` processes, <workers> at a time, the
 largest first. A module that cannot be imported is reported as discover reports it.
 
-Workers: -j, else YGG_TEST_WORKERS, else the machine's processors up to MAX_WORKERS (a check shares its
-machine with the others). -j 1 runs the chunks one after another.
+Workers: -j, else YGG_TEST_WORKERS, else the CPUs the check may use (YGG_CPUS, run-check.sh --cpus) or the machine's
+processors, up to MAX_WORKERS (a check shares its machine with the others). -j 1 runs the chunks one after another.
 
 Prints a line per chunk as it ends, then the output of each chunk that failed, then the totals in unittest's
 words (`Ran N tests in Xs`, then `OK` or `FAILED (...)`, with the skipped). Exit 0 when every test passed (or
@@ -84,7 +84,8 @@ def workers_wanted(asked):
         return asked
     if os.environ.get("YGG_TEST_WORKERS"):
         return int(os.environ["YGG_TEST_WORKERS"])
-    return max(1, min(os.cpu_count() or 1, MAX_WORKERS))
+    processors = int(os.environ["YGG_CPUS"]) if os.environ.get("YGG_CPUS", "").isdigit() else os.cpu_count()
+    return max(1, min(processors or 1, MAX_WORKERS))
 
 
 def main(argv=None):

@@ -2,7 +2,7 @@
 # Runs one check of a repository's pipeline in a container, on a Jenkins build agent. The pipeline library
 # calls it for each planned check, for the release build and for packing NuGet packages.
 #
-#     scripts/run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>]
+#     scripts/run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>] [--cpus <n>]
 #                          [--toolchains <cache> [--checkout <dir>] [--scope <repository> [--promote]]]
 #                          -- <command...>
 #
@@ -19,6 +19,12 @@
 #   --env-file  a file of NAME=value lines (the credentials the pipeline bound, written 600 by the library).
 #               Handed to docker as a file, so no value is ever on a command line or in the process list,
 #               and this script never reads or prints it.
+#   --cpus      the CPUs the check may use (a whole number): `docker run --cpus`, so a tool that sizes itself from
+#               the CPUs its process may use (Cargo and rustc, the JVM and so Gradle, .NET, Go) starts that many
+#               jobs, not one per host CPU; and YGG_CPUS=<n> and PYTEST_XDIST_AUTO_NUM_WORKERS=<n> for those that
+#               count the host's (nproc, Python, Dart, Playwright, Jest): a check's script passes YGG_CPUS to them
+#               (`flutter test --concurrency`, `--workers`, `-j`). The pipeline library passes the ci agent's
+#               YGG_CHECK_CPUS (scripts/agent.sh) for a check, never for a release step.
 #   --toolchains  the ci agent's toolchain cache ($YGG_TOOLCHAIN_CACHE; scripts/toolchains.sh has the whole story):
 #               when the checkout pins a Flutter SDK (FLUTTER_VERSION and FLUTTER_SHA256 in ci/flutter-env.sh or
 #               ci/pins.sh), it is fetched into the cache once, and the check gets it as a copy-on-write overlay at
@@ -119,7 +125,7 @@ fi
 set -euo pipefail
 
 usage() {
-  echo "usage: run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>] [--toolchains <cache> [--checkout <dir>] [--scope <repository> [--promote]]] -- <command...>" >&2
+  echo "usage: run-check.sh <name> <image> <workspace> [--docker] [--env-file <file>] [--cpus <n>] [--toolchains <cache> [--checkout <dir>] [--scope <repository> [--promote]]] -- <command...>" >&2
   exit 2
 }
 die_usage() { echo "run-check.sh: $*" >&2; usage; }
@@ -136,6 +142,7 @@ toolchains=""
 checkout=""
 scope=""
 promote=false
+cpus=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --docker) with_docker=true; shift ;;
@@ -152,6 +159,9 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && "$2" != "--" ]] || die_usage "--scope needs a repository"
       scope=$2; shift 2 ;;
     --promote) promote=true; shift ;;
+    --cpus)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]{0,2}$ ]] || die_usage "--cpus needs a whole number of CPUs, 1 to 999"
+      cpus=$2; shift 2 ;;
     --) shift; break ;;
     *) die_usage "unknown option '$1'" ;;
   esac
@@ -186,6 +196,7 @@ run=(docker run --rm --init --pull missing --user 0:0
      -v "$workspace:$mount_at" -w "$mount_at")
 
 [[ -z "$env_file" ]] || run+=(--env-file "$env_file")
+[[ -z "$cpus" ]] || run+=(--cpus "$cpus" -e "YGG_CPUS=$cpus" -e "PYTEST_XDIST_AUTO_NUM_WORKERS=$cpus")
 
 if $with_docker; then
   [[ -n "${YGG_DOCKER_SOCKET:-}" ]] \

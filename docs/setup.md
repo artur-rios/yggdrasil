@@ -1955,6 +1955,9 @@ ygg cache clear --all                # every repository's
 ygg cache clear --docker             # the engine's whole build cache (docker build steps' layers)
 ```
 
+From Jenkins, **Build with Parameters → `CLEAR_CACHE`** empties the repository's package cache before that build's
+checks run (it clears nothing when the build has no check to run).
+
 `clear` is safe while checks run: it retires the current snapshot the way the 30-day reset does, so a running check
 keeps the one it started from (removed a day later), and the next one starts empty. The cache fills again from the
 next passing check of a push to `develop` or `main`. Clear it when a cached package or compiler output is suspected

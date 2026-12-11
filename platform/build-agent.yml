@@ -40,6 +40,9 @@ services:
       # The ci agent's toolchain cache (scripts/toolchains.sh), when agent.env names one: under the workdir, so it
       # is mounted below at the same path too. The pipeline library hands it to run-check.sh for checks only.
       YGG_TOOLCHAIN_CACHE: ${YGG_TOOLCHAIN_CACHE:-}
+      # The CPUs each check may use (scripts/agent.sh: agent.env's, else the ci user's share; empty: no limit). The
+      # pipeline library hands it to run-check.sh --cpus for checks only.
+      YGG_CHECK_CPUS: ${YGG_CHECK_CPUS:-}
     volumes:
       - ${DOCKER_SOCKET}:/var/run/docker.sock
       # The same path on both sides: a check's `docker run -v $WORKSPACE:...` goes to the host's
