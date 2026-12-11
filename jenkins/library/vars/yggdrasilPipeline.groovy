@@ -190,6 +190,13 @@ import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
 // The NuGet API key's Jenkins credential (casc.nuget.yaml): a fixed id, since yggdrasil.yml's publish has no
 // credentials field. Bound by withNugetKey() only.
 @Field static final String NUGET_CREDENTIAL = 'nuget-api-key'
+// The build notices' Jenkins credential (casc.telegram.yaml): the chat as its user name, the bot's token as its
+// password. Optional: without it no build sends a notice. Bound by telegram() only, on the controller.
+@Field static final String NOTICE_CREDENTIAL = 'pipeline-telegram'
+@Field static final String TELEGRAM_API = 'https://api.telegram.org'
+// When develop's job refreshes its repository's package cache (cacheRefresh): nightly, the hour spread between 04:00
+// and 07:59 UTC by the job's name (H), after tag-check's 04:00 and before the working day in UTC-3.
+@Field static final String CACHE_REFRESH_CRON = 'H H(4-7) * * *'
 // publish.nuget.packages when the file does not say.
 @Field static final String NUGET_PACKAGES = '**/*.nupkg'
 // What the tag-check job archives each run, and reads back from the run before: the releases it knows of.
@@ -288,12 +295,17 @@ def call(Map config = [:]) {
   // commit (it may be waiting up to checksTimeout for GitHub Actions); every other build waits its
   // turn, a release above all.
   boolean replaceable = env.CHANGE_ID && env.CHANGE_TARGET != 'main'
+  // develop's job, when the entry has checks, runs them at night to refresh the package cache (cacheRefresh): its
+  // pushes mostly reuse their pull requests' passes and so keep nothing. Set by this step, as every property of a
+  // branch's job: any other branch gets no trigger.
+  boolean refreshes = env.BRANCH_NAME == 'develop' && !env.CHANGE_ID && ctx.checks
   // The last 20 builds of a branch, pull request or tag, and the archives (a check's `archive`: test
   // results, coverage) of the last 10 of them. A pull request rarely gets 20 builds; a branch gets one per
   // merge, so 20 reaches back a few weeks. An archive is for looking into a check, and a .NET API's test
   // results are about 100 MB a build: the releases' files live in the forge's releases, not here.
   properties([
     disableConcurrentBuilds(abortPrevious: replaceable),
+    pipelineTriggers(refreshes ? [cron(CACHE_REFRESH_CRON)] : []),
     buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10')),
     parameters([
       choice(name: 'DEPLOY_TO', choices: [''] + byHand,
@@ -305,18 +317,21 @@ def call(Map config = [:]) {
     ]),
   ])
 
-  timeout(time: 4, unit: 'HOURS') {
-    withForgeEnvironment(ctx) {
-      // A tag build: TAG_NAME is set for a tag head (what buildingTag() reads).
-      if (env.TAG_NAME) {
-        tagBuild(ctx)
-        return
+  // Outside the timeout, so a build the timeout stops still says so.
+  withBuildNotice(noticeSubject(ctx.repo), null) {
+    timeout(time: 4, unit: 'HOURS') {
+      withForgeEnvironment(ctx) {
+        // A tag build: TAG_NAME is set for a tag head (what buildingTag() reads).
+        if (env.TAG_NAME) {
+          tagBuild(ctx)
+          return
+        }
+        if (env.CHANGE_ID) {
+          pullRequest(ctx, plan, releaseArtifacts)
+          return
+        }
+        branchBuild(ctx, plan)
       }
-      if (env.CHANGE_ID) {
-        pullRequest(ctx, plan, releaseArtifacts)
-        return
-      }
-      branchBuild(ctx, plan)
     }
   }
 }
@@ -471,6 +486,10 @@ def withCommitLock(Map ctx, Closure body) {
 void branchBuild(Map ctx, List plan) {
   String app = ctx.app
   String branch = env.BRANCH_NAME
+  if (refreshingCache()) {
+    cacheRefresh(ctx)
+    return
+  }
   boolean deployToParameter = params.DEPLOY_TO as boolean
   // A push to main copies yggdrasil.yml's sync into its repository once every check passed, when this job is
   // the one that syncs (describe's syncs). Never another branch, and never a DEPLOY_TO build: it runs no check.
@@ -584,6 +603,51 @@ void syncRepository(Map ctx, Map state) {
   }
 }
 
+// ---- The nightly cache refresh ----
+
+// Whether this build is develop's nightly refresh of the package cache: started by its timer (CACHE_REFRESH_CRON),
+// not by a push or by hand.
+boolean refreshingCache() {
+  return env.BRANCH_NAME == 'develop' && !env.CHANGE_ID &&
+    (currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause') as boolean)
+}
+
+// A repository's package cache keeps only what a passing check of a push to develop or main downloaded and
+// compiled (keepsPackages). A push to develop reuses what its pull request passed on the same tree, so it runs, and
+// keeps, nothing: between releases every pull request started from the last release's cache. Once a night, when
+// develop moved since the last refresh, develop's job runs its checks on develop's head, reusing nothing, so they
+// keep what that head needs; only the checks whose paths changed since the last refresh run (every one the first
+// time). It posts the statuses of the checks it ran (a fresh pass, or a failure on develop's head) and leaves the
+// others' alone. No deploy, no sync, no start notice: a failure is told as any build's (withBuildNotice), and the
+// next night tries again.
+void cacheRefresh(Map ctx) {
+  String head = buildCommit()
+  String last = lastCheckedCommit('YGG_CACHED_COMMIT')
+  // Carried forward: a job keeps 20 builds, and nights without a push must not push out where a push counts from.
+  String checked = lastCheckedCommit()
+  if (checked) {
+    env.YGG_CHECKED_COMMIT = checked
+  }
+  if (head == last) {
+    env.YGG_CACHED_COMMIT = last
+    echo "develop is still at ${head.take(7)}, already refreshed: nothing to run."
+    return
+  }
+  Map state = null
+  List failed = []
+  withCommitLock(ctx) {
+    state = prepare(ctx, 'refresh')
+    if (state.config != null) {
+      state.refresh = true
+      failed = runChecks(ctx, state)
+    }
+  }
+  if (failed) {
+    error "The nightly refresh failed on develop's head ${head.take(7)}: ${failed.join(', ')}. The next night tries again."
+  }
+  env.YGG_CACHED_COMMIT = head
+}
+
 // ---- yggdrasil.yml, the plan ----
 
 // On the ci agent: checks out the commit, describes the repository (pipeline_config.py describe) and,
@@ -684,7 +748,9 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
     diffBase = env.CHANGE_TARGET
   } else {
     branch = env.BRANCH_NAME
-    String base = lastCheckedCommit()
+    // A refresh counts its changes from the last refresh: a check whose paths did not change since then has
+    // nothing new to keep.
+    String base = mode == 'refresh' ? lastCheckedCommit('YGG_CACHED_COMMIT') : lastCheckedCommit()
     if (base) {
       diffMode = 'push'
       diffBase = base
@@ -693,14 +759,17 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
   withEnv(["YGG_REPO=${ctx.repo}", "YGG_SHA=${state.sha}", "YGG_DIFF_MODE=${diffMode}", "YGG_DIFF_BASE=${diffBase}",
            "YGG_BRANCH=${branch}", "YGG_DEPLOYING=${deploying ? '1' : ''}", "YGG_RELEASING=${releasing ? '1' : ''}",
            "YGG_SYNCING=${syncing ? '1' : ''}", "YGG_LIBRARY=${libraryVersion()}",
-           "YGG_TESTED=${reusesTestedTrees() ? '1' : ''}", "YGG_PUSH=${mode == 'push' ? '1' : ''}"]) {
+           "YGG_TESTED=${reusesTestedTrees() ? '1' : ''}", "YGG_PUSH=${mode in ['push', 'refresh'] ? '1' : ''}",
+           "YGG_FRESH=${mode == 'refresh' ? '1' : ''}"]) {
     withForgeToken('read') {
       // Without the statuses nothing is reused: every check runs, which is the safe way to be wrong. On a push to
       // develop, the statuses of the commit's parents whose tree is the commit's own too (a merge's second parent
       // is the head of the pull request it merged), each line after its parent and a tab: plan --tested reuses
       // the passes among them of the same plan. A parent whose statuses cannot be read gives nothing.
       sh(script: '''
-        if ! bash yggdrasil/scripts/forge.sh get-statuses "$YGG_REPO" "$YGG_SHA" >"$YGG_TMP/statuses"; then
+        if [ -n "$YGG_FRESH" ]; then
+          : >"$YGG_TMP/statuses"
+        elif ! bash yggdrasil/scripts/forge.sh get-statuses "$YGG_REPO" "$YGG_SHA" >"$YGG_TMP/statuses"; then
           echo "Could not read the statuses of $YGG_SHA: every check runs." >&2
           : >"$YGG_TMP/statuses"
         fi
@@ -786,14 +855,14 @@ List planChecks(Map ctx, Map state, String mode, boolean deploying, boolean rele
 // YGG_CHECKED_COMMIT), or null: a push's changes are counted from there. UNSTABLE counts as successful:
 // it is how describe's warnings show, after checks that passed. Looks back 20 successful builds (among
 // 100 at most); a build that only deployed (DEPLOY_TO, no yggdrasil.yml yet) has no commit and is passed
-// over.
-String lastCheckedCommit() {
+// over. variable: YGG_CACHED_COMMIT instead, for the last nightly refresh of the package cache (cacheRefresh).
+String lastCheckedCommit(String variable = 'YGG_CHECKED_COMMIT') {
   def build = currentBuild.previousBuild
   int looked = 0
   for (int seen = 0; build != null && seen < 100 && looked < 20; seen++) {
     if (build.result in ['SUCCESS', 'UNSTABLE']) {
       looked++
-      String sha = build.buildVariables?.YGG_CHECKED_COMMIT
+      String sha = build.buildVariables?.get(variable)
       if (sha && sha ==~ COMMIT) {
         return sha
       }
@@ -814,7 +883,8 @@ String lastCheckedCommit() {
 // which runs nothing, collects no junit or archive in this build (they are in the pull request's build) and keeps
 // nothing in the package cache.
 boolean reusesTestedTrees() {
-  if (env.TAG_NAME) {
+  // A refresh runs its checks to keep what they download: reusing a pass would keep nothing.
+  if (env.TAG_NAME || refreshingCache()) {
     return false
   }
   if (env.CHANGE_ID) {
@@ -934,6 +1004,12 @@ List runChecks(Map ctx, Map state) {
     if (params.CLEAR_CACHE as boolean) {
       clearPackageCache(ctx)
     }
+    // A build whose checks are all reused or skipped runs nothing: it starts no notice of its own.
+    List running = state.plan.findAll { it.action == 'run' }.collect { it.name }
+    // A refresh is the job's own housekeeping: told only when it fails.
+    if (running && !state.refresh) {
+      noticeStart("Checks: ${running.join(', ')}")
+    }
     Map branches = [:]
     for (Map check : state.plan) {
       Map planned = check
@@ -942,10 +1018,17 @@ List runChecks(Map ctx, Map state) {
         continue
       }
       if (planned.action != 'run') {
-        reportStatus(ctx.repo, state.sha, 'success', planned.name, planned.reason)
+        // A refresh leaves the statuses its push posted (a reused pass, a skip) as they are.
+        if (state.refresh) {
+          echo "Check ${planned.name}: ${printable(planned.reason)}"
+        } else {
+          reportStatus(ctx.repo, state.sha, 'success', planned.name, planned.reason)
+        }
         continue
       }
-      reportStatus(ctx.repo, state.sha, 'pending', planned.name, 'Running in Jenkins')
+      // Pending from the plan on, but running only once runCheck has its slot: the four slots are shared by every
+      // build, and a check queued behind other repositories' checks is not running yet.
+      reportStatus(ctx.repo, state.sha, 'pending', planned.name, 'Waiting for a ci slot')
       branches[planned.name] = {
         if (!runCheck(ctx, state, planned)) {
           failed << planned.name
@@ -1022,6 +1105,9 @@ boolean runCheck(Map ctx, Map state, Map check) {
   String problem = null
   try {
     lock(label: CI_CHECK_SLOTS, quantity: 1) {
+      // Posted with the slot in hand and before the node, from the controller: from here the status's time is
+      // the check's own, not its wait for a slot.
+      reportStatus(ctx.repo, state.sha, 'pending', check.name, 'Running in Jenkins')
       node('ci') {
         try {
           checkoutCommit(ctx, state.sha)
@@ -1335,6 +1421,7 @@ void releasePullRequest(Map ctx, Map state, List environments) {
     echo "${app} has no environment with trigger: release; nothing deploys on this pull request."
     return
   }
+  noticeStart("Release ${env.CHANGE_BRANCH}: ${environments.collect { it.name }.join(', ')}, then merge, tag and publish")
   String version = (env.CHANGE_BRANCH =~ RELEASE_BRANCH)[0][1]
   String tag = "v${version}"
   if (!(env.CHANGE_ID ==~ '[0-9]+')) {
@@ -2203,20 +2290,22 @@ void releaseResume() {
   if (commit && ctx.release != 'deploy') {
     error "COMMIT is only for an application's release whose merge Jenkins did not tag; ${app}'s tags are its owner's to make."
   }
-  timeout(time: 4, unit: 'HOURS') {
-    withForgeEnvironment(ctx) {
-      lock(resource: "release-${app}") {
-        if (commit) {
-          tagReleaseMerge(ctx, tag, commit)
+  withBuildNotice("${app} ${tag} (release-resume)", "Finishing the release ${tag}") {
+    timeout(time: 4, unit: 'HOURS') {
+      withForgeEnvironment(ctx) {
+        lock(resource: "release-${app}") {
+          if (commit) {
+            tagReleaseMerge(ctx, tag, commit)
+          }
+          Map described = readReleaseTag(ctx, tag)
+          // An application releases without a yggdrasil.yml too (a release with its notes only, as its
+          // release pull request did on Forgejo); an owner-tagged repository does not, and on GitHub such an
+          // application's releases are github.sh's (release()), not this path's.
+          if (described.config == null && (ctx.release == 'owner-tag' || ctx.forge.type == 'github')) {
+            error "${app} has no yggdrasil.yml at ${tag}: there is nothing this job releases."
+          }
+          reportTagRelease(tag, releaseTag(ctx, tag, described), "${app} ${tag}")
         }
-        Map described = readReleaseTag(ctx, tag)
-        // An application releases without a yggdrasil.yml too (a release with its notes only, as its
-        // release pull request did on Forgejo); an owner-tagged repository does not, and on GitHub such an
-        // application's releases are github.sh's (release()), not this path's.
-        if (described.config == null && (ctx.release == 'owner-tag' || ctx.forge.type == 'github')) {
-          error "${app} has no yggdrasil.yml at ${tag}: there is nothing this job releases."
-        }
-        reportTagRelease(tag, releaseTag(ctx, tag, described), "${app} ${tag}")
       }
     }
   }
@@ -2330,6 +2419,7 @@ Map readReleaseTag(Map ctx, String tag) {
 // packages are its release. Everything is checked before any of it runs. Returns releaseFromTag's
 // answer.
 Map releaseTag(Map ctx, String tag, Map described) {
+  noticeStart("Release ${tag}")
   Map config = (described.config ?: [:]) as Map
   Map releaseConfig = config.release as Map
   Map nuget = ctx.release == 'owner-tag' ? (((config.publish ?: [:]) as Map).nuget as Map) : null
@@ -2474,66 +2564,68 @@ void actionsRelease() {
   }
   requirePublishAgent(ctx)
   int seconds = ((ctx.plan.find { it.trigger == 'release' }?.checksTimeout) ?: 3600) as int
-  timeout(time: 4, unit: 'HOURS') {
-    withForgeEnvironment(ctx) {
-      lock(resource: "release-${app}") {
-        Map described = readReleaseTag(ctx, tag)
-        Map releaseConfig = described.config?.release as Map
-        if (!releaseConfig?.windows) {
-          error "${app}'s yggdrasil.yml at ${tag} declares no release.windows: there are no Windows files to attach."
-        }
-        String problem = releaseProblem(releaseConfig)
-        if (problem) {
-          error "yggdrasil.yml's release cannot be used: ${problem}"
-        }
-        // Attached afterwards, Windows files would be outside what release.finalize covered (its manifest,
-        // its signature): such a release is only ever made whole, by release-resume.
-        if (needsWindowsFiles(releaseConfig)) {
-          error "${app}'s yggdrasil.yml at ${tag} declares release.finalize, which must cover the Windows files: they are never attached afterwards. Run the release-resume job (REPOSITORY=${app}, TAG=${tag}), which builds them and runs release.validate and release.finalize on the whole set."
-        }
-        Map got = null
-        stage('Windows files') {
-          got = windowsFiles(ctx, releaseConfig.windows as Map, tag, seconds)
-        }
-        if (got.stashes == null) {
-          error "No Windows files for ${tag}: ${got.reason}. Nothing was attached."
-        }
-        boolean mirrorReleases = mirrorsReleases(ctx)
-        Map attached = null
-        stage('Attach') {
-          attached = onPublishAgent(ctx, true, mirrorReleases) {
-            dir('release-files') {
-              deleteDir()
-            }
-            sh(script: 'mkdir -p release-files')
-            dir('release-files') {
-              for (String name : got.stashes) {
-                unstash name
-              }
-              refuseLinks(true, 'the Windows files')
-            }
-            List arguments = ['attach', ctx.repo, tag, "${env.WORKSPACE}/release-files"]
-            if (mirrorReleases) {
-              arguments << '--mirror-releases'
-            }
-            String tmp = scratch()
-            int code = 1
-            withEnv(["GITHUB_OWNER=${githubOwner(ctx)}"]) {
-              code = toolStatus('publish-release.sh', arguments, "${tmp}/attach.out")
-            }
-            // 5: attached on the git server; GitHub has no release of the tag yet (its copy is pending).
-            if (code != 0 && code != 5) {
-              error "publish-release.sh attach exited ${code}; its message is above. The Windows files may be on some of the releases: run this job again."
-            }
-            return [urls: readScratch(tmp, 'attach.out').readLines().findAll { it.trim() }, pending: code == 5]
+  withBuildNotice("${app} ${tag} (actions-release)", "The Windows files of ${tag}") {
+    timeout(time: 4, unit: 'HOURS') {
+      withForgeEnvironment(ctx) {
+        lock(resource: "release-${app}") {
+          Map described = readReleaseTag(ctx, tag)
+          Map releaseConfig = described.config?.release as Map
+          if (!releaseConfig?.windows) {
+            error "${app}'s yggdrasil.yml at ${tag} declares no release.windows: there are no Windows files to attach."
           }
-          echo "Attached the Windows files of ${tag}: ${attached.urls.join(' ')}"
-        }
-        if (attached.pending) {
-          currentBuild.description = "${app} ${tag}: Windows files attached on the git server; GitHub copy pending"
-          unstable "GitHub has no release of ${tag} yet (it was published after the skip, on the git server only): the Windows files are on the git server's release. The release-resume job (REPOSITORY=${app}, TAG=${tag}) makes the GitHub copy, with them."
-        } else {
-          currentBuild.description = "${app} ${tag}: Windows files attached"
+          String problem = releaseProblem(releaseConfig)
+          if (problem) {
+            error "yggdrasil.yml's release cannot be used: ${problem}"
+          }
+          // Attached afterwards, Windows files would be outside what release.finalize covered (its manifest,
+          // its signature): such a release is only ever made whole, by release-resume.
+          if (needsWindowsFiles(releaseConfig)) {
+            error "${app}'s yggdrasil.yml at ${tag} declares release.finalize, which must cover the Windows files: they are never attached afterwards. Run the release-resume job (REPOSITORY=${app}, TAG=${tag}), which builds them and runs release.validate and release.finalize on the whole set."
+          }
+          Map got = null
+          stage('Windows files') {
+            got = windowsFiles(ctx, releaseConfig.windows as Map, tag, seconds)
+          }
+          if (got.stashes == null) {
+            error "No Windows files for ${tag}: ${got.reason}. Nothing was attached."
+          }
+          boolean mirrorReleases = mirrorsReleases(ctx)
+          Map attached = null
+          stage('Attach') {
+            attached = onPublishAgent(ctx, true, mirrorReleases) {
+              dir('release-files') {
+                deleteDir()
+              }
+              sh(script: 'mkdir -p release-files')
+              dir('release-files') {
+                for (String name : got.stashes) {
+                  unstash name
+                }
+                refuseLinks(true, 'the Windows files')
+              }
+              List arguments = ['attach', ctx.repo, tag, "${env.WORKSPACE}/release-files"]
+              if (mirrorReleases) {
+                arguments << '--mirror-releases'
+              }
+              String tmp = scratch()
+              int code = 1
+              withEnv(["GITHUB_OWNER=${githubOwner(ctx)}"]) {
+                code = toolStatus('publish-release.sh', arguments, "${tmp}/attach.out")
+              }
+              // 5: attached on the git server; GitHub has no release of the tag yet (its copy is pending).
+              if (code != 0 && code != 5) {
+                error "publish-release.sh attach exited ${code}; its message is above. The Windows files may be on some of the releases: run this job again."
+              }
+              return [urls: readScratch(tmp, 'attach.out').readLines().findAll { it.trim() }, pending: code == 5]
+            }
+            echo "Attached the Windows files of ${tag}: ${attached.urls.join(' ')}"
+          }
+          if (attached.pending) {
+            currentBuild.description = "${app} ${tag}: Windows files attached on the git server; GitHub copy pending"
+            unstable "GitHub has no release of ${tag} yet (it was published after the skip, on the git server only): the Windows files are on the git server's release. The release-resume job (REPOSITORY=${app}, TAG=${tag}) makes the GitHub copy, with them."
+          } else {
+            currentBuild.description = "${app} ${tag}: Windows files attached"
+          }
         }
       }
     }
@@ -2574,65 +2666,68 @@ void actionsRelease() {
 // names and targets come from the server: they reach forge.sh as arguments (toolStatus: environment
 // variables, never part of a script), the record through writeFile, and the log through printable().
 void tagCheck() {
-  Map catalog = loadCatalog()
-  List entries = releasingRepositories(catalog)
-  // A job made before the parameter existed has no FORGET at all.
-  Map forget = forgetLines((params.FORGET ?: '').toString(), entries)
-  if (forget.problem) {
-    error "${forget.problem}. Nothing was checked."
-  }
-  Map ctx = [forge: forgeOf(catalog), owner: catalog.owner.toString(),
-             repository: (catalog.repository ?: 'yggdrasil').toString()]
-  // Read on the controller, before any node: the record the last run that made one archived, without what
-  // FORGET names.
-  List previous = tagRecordLines(previousTagRecord(currentBuild.rawBuild))
-  Map dropped = forgotten(previous, forget.lines as List)
-  previous = dropped.kept as List
-  for (Map entry : dropped.gone as List) {
-    echo "Forgotten: ${entry.repo} ${entry.tag} (released from ${printable(entry.target)}): no longer checked, unless its release is published again."
-  }
-  for (Map line : dropped.unknown as List) {
-    echo "FORGET: ${line.repo} ${line.tag} is not in the record: nothing to forget."
-  }
-  Map report = null
-  timeout(time: 1, unit: 'HOURS') {
-    withForgeEnvironment(ctx) {
-      stage('Check the release tags') {
-        node('ci') {
-          try {
-            checkoutTools()
-            report = checkReleaseTags(entries, previous)
-            writeFile file: TAG_RECORD, text: tagRecordText(report.record as List)
-            archiveArtifacts artifacts: TAG_RECORD
-          } finally {
-            cleanScratch()
-            cleanWs()
+  // The whole job: a tag that moved, the failure this job is for, is said at its end.
+  withBuildNotice('tag-check', null) {
+    Map catalog = loadCatalog()
+    List entries = releasingRepositories(catalog)
+    // A job made before the parameter existed has no FORGET at all.
+    Map forget = forgetLines((params.FORGET ?: '').toString(), entries)
+    if (forget.problem) {
+      error "${forget.problem}. Nothing was checked."
+    }
+    Map ctx = [forge: forgeOf(catalog), owner: catalog.owner.toString(),
+               repository: (catalog.repository ?: 'yggdrasil').toString()]
+    // Read on the controller, before any node: the record the last run that made one archived, without what
+    // FORGET names.
+    List previous = tagRecordLines(previousTagRecord(currentBuild.rawBuild))
+    Map dropped = forgotten(previous, forget.lines as List)
+    previous = dropped.kept as List
+    for (Map entry : dropped.gone as List) {
+      echo "Forgotten: ${entry.repo} ${entry.tag} (released from ${printable(entry.target)}): no longer checked, unless its release is published again."
+    }
+    for (Map line : dropped.unknown as List) {
+      echo "FORGET: ${line.repo} ${line.tag} is not in the record: nothing to forget."
+    }
+    Map report = null
+    timeout(time: 1, unit: 'HOURS') {
+      withForgeEnvironment(ctx) {
+        stage('Check the release tags') {
+          node('ci') {
+            try {
+              checkoutTools()
+              report = checkReleaseTags(entries, previous)
+              writeFile file: TAG_RECORD, text: tagRecordText(report.record as List)
+              archiveArtifacts artifacts: TAG_RECORD
+            } finally {
+              cleanScratch()
+              cleanWs()
+            }
           }
         }
       }
     }
+    int checked = report.checked as int
+    List problems = report.problems as List
+    List unreadable = report.unreadable as List
+    if (!problems && !unreadable) {
+      currentBuild.description = "${checked} release ${checked == 1 ? 'tag' : 'tags'} checked".toString()
+      echo "Every release tag is on the commit it was released from (${currentBuild.description}, in ${entries.size()} ${entries.size() == 1 ? 'repository' : 'repositories'})."
+      return
+    }
+    List parts = []
+    if (problems) {
+      parts << "${problems.size()} release ${problems.size() == 1 ? 'tag' : 'tags'} moved or deleted"
+    }
+    if (unreadable) {
+      parts << "${unreadable.size()} not checked"
+    }
+    currentBuild.description = parts.join('; ')
+    // A line per problem, together at the end of the log, where the owner looks first.
+    for (Object line : problems + unreadable) {
+      echo line.toString()
+    }
+    error "${currentBuild.description}. Repair a moved or deleted tag from its GitHub copy: docs/setup.md, step 12."
   }
-  int checked = report.checked as int
-  List problems = report.problems as List
-  List unreadable = report.unreadable as List
-  if (!problems && !unreadable) {
-    currentBuild.description = "${checked} release ${checked == 1 ? 'tag' : 'tags'} checked".toString()
-    echo "Every release tag is on the commit it was released from (${currentBuild.description}, in ${entries.size()} ${entries.size() == 1 ? 'repository' : 'repositories'})."
-    return
-  }
-  List parts = []
-  if (problems) {
-    parts << "${problems.size()} release ${problems.size() == 1 ? 'tag' : 'tags'} moved or deleted"
-  }
-  if (unreadable) {
-    parts << "${unreadable.size()} not checked"
-  }
-  currentBuild.description = parts.join('; ')
-  // A line per problem, together at the end of the log, where the owner looks first.
-  for (Object line : problems + unreadable) {
-    echo line.toString()
-  }
-  error "${currentBuild.description}. Repair a moved or deleted tag from its GitHub copy: docs/setup.md, step 12."
 }
 
 // Stage Check the release tags, on the ci agent (tagCheck): for every entry, its published releases and
@@ -2877,6 +2972,8 @@ void release(String app, List environments, boolean releaseArtifacts, String rep
 // the deploy/<environment> descriptions (" (without GitHub Actions checks)" after the skip).
 void deployTo(String app, Map environment, String version, String statusSha, boolean start = false,
               String repo = null, List inputs = [], String expectedSha = null, String note = '') {
+  // Before the approval: a deploy that waits for someone says so.
+  noticeStart("Deploy ${version} to ${environment.name}${environment.approval ? ': waiting for approval in Jenkins' : ''}")
   stage("Deploy to ${environment.name}") {
     if (environment.approval) {
       // Outside node(): waiting for a person must not hold an agent.
@@ -3208,6 +3305,117 @@ void reportStatus(String repo, String sha, String state, String context, String 
     }
     error "Could not set the status ${context} on ${sha.take(7)}: ${answer}"
   }
+}
+
+// ---- Build notices ----
+//
+// A build that does something tells Telegram when it starts (noticeStart: the first check that runs, a deploy, a
+// release), and every build that did, or that failed, tells how it ended (withBuildNotice), as a reply to its start
+// so the two read together and the end notifies too (an edited message would not). A build that only reused or
+// skipped its checks, or had nothing to do, says nothing unless it failed. Off without NOTICE_CREDENTIAL
+// (casc.telegram.yaml). A notice never fails or stops a build: Telegram out of reach is a line in the log.
+
+// The body of a job, with its end told: passed, passed with warnings (UNSTABLE), failed with its reason, or
+// stopped (a newer push, someone's abort, the timeout). subject names the build in every notice; startNow, when
+// given, is told at once (a job someone started by hand) instead of at its first work.
+def withBuildNotice(String subject, String startNow, Closure body) {
+  env.YGG_NOTICE_SUBJECT = safeText(subject, 200)
+  if (startNow) {
+    noticeStart(startNow)
+  }
+  def value
+  try {
+    value = body()
+  } catch (FlowInterruptedException interruption) {
+    noticeEnd('stopped', interruptionText(interruption))
+    throw interruption
+  } catch (Exception problem) {
+    noticeEnd('failed', failureText(problem))
+    throw problem
+  }
+  String result = currentBuild.currentResult
+  noticeEnd(result == 'SUCCESS' ? 'passed' : result == 'UNSTABLE' ? 'passed with warnings' : 'failed', null)
+  return value
+}
+
+// The build's start, once: the first call sends it, the others do nothing.
+void noticeStart(String what) {
+  if (env.YGG_NOTICE_ID || !noticesOn()) {
+    return
+  }
+  String id = telegram([text: "▶ ${env.YGG_NOTICE_SUBJECT ?: env.JOB_NAME}\n${safeText(what, 300)}\n${env.BUILD_URL ?: ''}".trim()])
+  if (id) {
+    env.YGG_NOTICE_ID = id
+  }
+}
+
+// The build's end: a reply to its start, or, for a build that started none, only a failure.
+void noticeEnd(String outcome, String detail) {
+  boolean started = env.YGG_NOTICE_ID as boolean
+  if (!started && outcome != 'failed') {
+    return
+  }
+  if (!noticesOn()) {
+    return
+  }
+  String mark = outcome.startsWith('passed') ? (outcome == 'passed' ? '✅' : '⚠') : outcome == 'failed' ? '❌' : '⏹'
+  long minutes = Math.max(0L, ((System.currentTimeMillis() - currentBuild.startTimeInMillis) / 60000L) as long)
+  String text = "${mark} ${env.YGG_NOTICE_SUBJECT ?: env.JOB_NAME}: ${outcome} after ${minutes} min" +
+    (detail ? "\n${safeText(detail, 300)}" : '') + "\n${env.BUILD_URL ?: ''}"
+  Map fields = [text: text.trim()]
+  if (started) {
+    fields.reply_parameters = [message_id: env.YGG_NOTICE_ID as long, allow_sending_without_reply: true]
+  }
+  telegram(fields)
+}
+
+// Whether builds send notices: NOTICE_CREDENTIAL is configured. Looked up once per build, kept in its environment.
+boolean noticesOn() {
+  if (env.YGG_NOTICES == null) {
+    env.YGG_NOTICES = credentialExists(NOTICE_CREDENTIAL) ? 'yes' : 'no'
+  }
+  return env.YGG_NOTICES == 'yes'
+}
+
+// What every notice calls a build: its repository, then its pull request with its title, its tag or its branch.
+// withBuildNotice reduces it to printable ASCII, as every text from a branch.
+String noticeSubject(String repo) {
+  String where = env.CHANGE_ID ? "PR-${env.CHANGE_ID} ${env.CHANGE_TITLE ?: ''}"
+    : env.TAG_NAME ? "tag ${env.TAG_NAME}" : (env.BRANCH_NAME ?: '')
+  return "${repo} - ${where}".trim()
+}
+
+// Why a build was stopped, from its interruption's causes (a newer build, a user, the timeout).
+@NonCPS
+String interruptionText(FlowInterruptedException interruption) {
+  return interruption.causes.collect { it.shortDescription }.findAll { it }.join('; ')
+}
+
+// Sends one message to the notices' chat (Bot API sendMessage): the one place NOTICE_CREDENTIAL is bound and the
+// one request to Telegram, on the controller like reportStatus (httpRequest outside any node()), with the token
+// only in the URL, which withCredentials masks in the log. Plain text, no link preview. Returns the message's id,
+// or null when Telegram did not take it -- said in the log, and the build goes on.
+String telegram(Map fields) {
+  String id = null
+  try {
+    withCredentials([usernamePassword(credentialsId: NOTICE_CREDENTIAL, usernameVariable: 'YGG_TELEGRAM_CHAT',
+                                      passwordVariable: 'YGG_TELEGRAM_TOKEN')]) {
+      Map body = [chat_id: env.YGG_TELEGRAM_CHAT, link_preview_options: [is_disabled: true]] + fields
+      def response = httpRequest(url: "${TELEGRAM_API}/bot${env.YGG_TELEGRAM_TOKEN}/sendMessage", httpMode: 'POST',
+                                 contentType: 'APPLICATION_JSON', requestBody: JsonOutput.toJson(body),
+                                 validResponseCodes: '100:599', consoleLogResponseBody: false, quiet: true, timeout: 20)
+      if (response.status >= 200 && response.status < 300) {
+        id = parseJson(response.content)?.result?.message_id?.toString()
+      } else {
+        echo "Telegram did not take the build notice: HTTP ${response.status}: ${safeText(response.content, 200)}"
+      }
+    }
+  } catch (FlowInterruptedException interruption) {
+    throw interruption
+  } catch (Exception problem) {
+    echo "Could not send the build notice to Telegram: ${safeText(problem.message, 200)}"
+  }
+  return id
 }
 
 // Runs scripts/github.sh (GitHub Actions, and on GitHub the server's commands through forge.sh) with

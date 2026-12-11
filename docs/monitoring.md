@@ -142,6 +142,7 @@ is [env/platform.env.example](../env/platform.env.example).
 | `TELEMETRY_WATCHDOG_URL` | watched | The viewer's Grafana health URL, `https://grafana-dev.<DOMAIN>/api/health`; the watched host cannot know the viewer's `PLATFORM_HOST_SUFFIX` |
 | `TELEGRAM_BOT_TOKEN` | any | The bot's token, **secret**. Set both Telegram settings or neither |
 | `TELEGRAM_CHAT_ID` | any | The chat the bot writes to: a number (`-100...` for a group) or `@channel` |
+| `PIPELINE_TELEGRAM_CHAT_ID` | Jenkins host | Optional. Where Jenkins' build notices go ([setup.md](setup.md#build-notices)): this chat, else `TELEGRAM_CHAT_ID`'s; `off` for none |
 
 Empty Telegram settings provision no contact point: alerts then show only in Grafana. Without Telegram, the
 notification policy is Grafana's default, and changes made to it in the UI do not survive a restart.
@@ -197,7 +198,8 @@ keep the shell from splitting the line. In `platform.env`, by contrast, the line
    ```
 
 The default policy sends every alert to Telegram, firing and resolved, grouped by rule and server, and repeats every
-4 hours while firing (`REPEAT_INTERVAL`). Telegram's web or desktop app shows the pop-ups; Grafana has no browser
+4 hours while firing (`REPEAT_INTERVAL`). On the DevOps Server the same bot also carries Jenkins' build notices
+([setup.md](setup.md#build-notices)); `PIPELINE_TELEGRAM_CHAT_ID` sends them to a chat of their own. Telegram's web or desktop app shows the pop-ups; Grafana has no browser
 notifications of its own.
 
 ## Rollout

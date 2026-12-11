@@ -1,0 +1,20 @@
+# Configuration as Code for the build notices (see casc.yaml): the Telegram bot the pipeline tells when a build
+# starts and how it ended. Optional, so a file of its own (Configuration as Code has no conditionals):
+# scripts/platform.sh adds it to YGG_CASC_CONFIG only when TELEGRAM_BOT_TOKEN is set and a chat is there for the
+# pipeline (PIPELINE_TELEGRAM_CHAT_ID, else the alerts' TELEGRAM_CHAT_ID; `off` turns the notices off). Without
+# it the pipeline sends nothing.
+#
+# The id is fixed: the library binds it in one place, telegram(), on the controller (outside any node), and no
+# check, release build or catalog entry can name it. The chat is the user name, the bot's token the password;
+# platform.sh hands both to the controller's environment, as it does JENKINS_ADMIN_PASSWORD.
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "pipeline-telegram"
+              description: "Telegram: the build notices' chat (user name) and bot token (password)"
+              username: "${YGG_PIPELINE_TELEGRAM_CHAT}"
+              password: "${YGG_PIPELINE_TELEGRAM_TOKEN}"
