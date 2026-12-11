@@ -265,6 +265,31 @@ class TagCheckJobTests(unittest.TestCase):
 
 
 @unittest.skipIf(yaml is None, "needs PyYAML (pip install pyyaml)")
+class TelegramNoticeCredentialTests(unittest.TestCase):
+    def test_given_the_telegram_configuration_when_read_then_it_has_the_notices_credential_only(self):
+        # Optional, so a file of its own: platform.sh adds it only when the bot's token and a chat are there.
+        found = credentials("casc.telegram.yaml")
+        self.assertEqual(set(found), {"pipeline-telegram"})
+        kind, fields = found["pipeline-telegram"]
+        self.assertEqual(kind, "usernamePassword")
+        self.assertEqual(fields["username"], "${YGG_PIPELINE_TELEGRAM_CHAT}")
+        self.assertEqual(fields["password"], "${YGG_PIPELINE_TELEGRAM_TOKEN}")
+        for name in ("casc.yaml", "casc.forgejo.yaml", "casc.github.yaml", "casc.github-app.yaml", "casc.nuget.yaml"):
+            self.assertNotIn("pipeline-telegram", yaml.dump(casc(name)), name)
+
+    def test_given_the_compose_service_when_read_then_the_chat_and_token_come_from_platform_sh(self):
+        service = jenkins_service()
+        self.assertEqual(service["environment"]["YGG_PIPELINE_TELEGRAM_CHAT"], "${YGG_PIPELINE_TELEGRAM_CHAT:-}")
+        self.assertEqual(service["environment"]["YGG_PIPELINE_TELEGRAM_TOKEN"], "${YGG_PIPELINE_TELEGRAM_TOKEN:-}")
+        self.assertNotIn("TELEGRAM_BOT_TOKEN", service["environment"])
+        self.assertIn("./jenkins/controller/casc.telegram.yaml:/etc/jenkins/casc.telegram.yaml:ro", service["volumes"])
+
+    def test_given_the_environment_example_when_read_then_it_documents_the_notices_chat(self):
+        text = read(ROOT / "env" / "platform.env.example")
+        self.assertRegex(text, r"(?m)^PIPELINE_TELEGRAM_CHAT_ID=$")
+
+
+@unittest.skipIf(yaml is None, "needs PyYAML (pip install pyyaml)")
 class NugetCredentialTests(unittest.TestCase):
     def test_given_the_nuget_configuration_when_read_then_it_has_the_nuget_key_only(self):
         # Optional, so a file of its own: platform.sh adds it only when NUGET_API_KEY_FILE is set.
@@ -404,7 +429,7 @@ class JenkinsfileTests(unittest.TestCase):
         volumes = " ".join(jenkins_service()["volumes"])
         self.assertIn("../jenkins/Jenkinsfile.default:/etc/jenkins/Jenkinsfile.default:ro", volumes)
         for name in ("casc.yaml", "casc.forgejo.yaml", "casc.github.yaml", "casc.github-app.yaml",
-                     "casc.github-read.yaml", "casc.nuget.yaml"):
+                     "casc.github-read.yaml", "casc.nuget.yaml", "casc.telegram.yaml"):
             self.assertIn(f"./jenkins/controller/{name}:/etc/jenkins/{name}:ro", volumes)
 
 

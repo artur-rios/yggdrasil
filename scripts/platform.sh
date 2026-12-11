@@ -364,6 +364,22 @@ YGG_CASC_CONFIG="/etc/jenkins/casc.yaml,/etc/jenkins/casc.$forge_type.yaml"
 [[ -z "$uses_github_app" ]] || YGG_CASC_CONFIG+=",/etc/jenkins/casc.github-app.yaml"
 [[ -z "$uses_github_read" ]] || YGG_CASC_CONFIG+=",/etc/jenkins/casc.github-read.yaml"
 [[ -z "$nuget_key_file" ]] || YGG_CASC_CONFIG+=",/etc/jenkins/casc.nuget.yaml"
+# The build notices (casc.telegram.yaml): the alerts' bot (TELEGRAM_BOT_TOKEN), writing to
+# PIPELINE_TELEGRAM_CHAT_ID, else to the alerts' own chat. `off` keeps the pipeline quiet with the alerts on. Handed
+# to the controller's environment only when on; empty otherwise, so the controller's environment never holds the
+# token for nothing.
+telegram_token=$(setting TELEGRAM_BOT_TOKEN)
+pipeline_chat=$(setting PIPELINE_TELEGRAM_CHAT_ID)
+[[ -n "$pipeline_chat" ]] || pipeline_chat=$(setting TELEGRAM_CHAT_ID)
+YGG_PIPELINE_TELEGRAM_TOKEN="" YGG_PIPELINE_TELEGRAM_CHAT=""
+if [[ -n "$telegram_token" && -n "$pipeline_chat" && "$pipeline_chat" != off ]]; then
+  [[ "$pipeline_chat" =~ ^(-?[0-9]+|@[A-Za-z0-9_]+)$ ]] \
+    || die "the build notices' chat is '$pipeline_chat' (PIPELINE_TELEGRAM_CHAT_ID, else TELEGRAM_CHAT_ID): a number (-100... for a group), @channel, or off"
+  YGG_CASC_CONFIG+=",/etc/jenkins/casc.telegram.yaml"
+  YGG_PIPELINE_TELEGRAM_TOKEN=$telegram_token
+  YGG_PIPELINE_TELEGRAM_CHAT=$pipeline_chat
+fi
+export YGG_PIPELINE_TELEGRAM_TOKEN YGG_PIPELINE_TELEGRAM_CHAT
 # The repositories' own credentials (reportgenerator-license, the signing keys), from JENKINS_CREDENTIALS_DIR: one
 # file per credential id, checked and turned into casc.credentials.yaml by scripts/jenkins_credentials.py. Not made
 # in the UI: the controller replaces its whole list of system credentials with the configured ones at every start,
@@ -414,6 +430,7 @@ jenkins_config_files=(
   platform/jenkins/controller/casc.github-app.yaml
   platform/jenkins/controller/casc.github-read.yaml
   platform/jenkins/controller/casc.nuget.yaml
+  platform/jenkins/controller/casc.telegram.yaml
   platform/jenkins/controller/init.groovy.d/agents.groovy
   jenkins/Jenkinsfile.default
   jenkins/actions-release.groovy

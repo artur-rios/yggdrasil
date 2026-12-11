@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Build notices on Telegram.** With the alerts' bot set on the DevOps Server (`TELEGRAM_BOT_TOKEN`), a build that
+  runs a check, deploys or releases says when it starts, and how it ended in a reply: passed, failed with the
+  reason, or stopped, with its duration and a link. A build that only reused or skipped its checks sends nothing
+  unless it fails; every failed build says so, `tag-check` included. They go to the alerts' chat, or to
+  `PIPELINE_TELEGRAM_CHAT_ID` (`off` for none). A notice Telegram does not take never fails a build. See
+  [docs/setup.md](docs/setup.md#build-notices). **Upgrading:** nothing to do for the alerts' chat; `platform.sh up`
+  on the DevOps Server turns them on.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added

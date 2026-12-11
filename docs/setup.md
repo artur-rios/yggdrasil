@@ -1963,6 +1963,27 @@ keeps the one it started from (removed a day later), and the next one starts emp
 next passing check of a push to `develop` or `main`. Clear it when a cached package or compiler output is suspected
 of breaking a build, or to win back disk.
 
+### Build notices
+
+With the Telegram bot of the alerts set on the DevOps Server ([monitoring.md](monitoring.md#telegram)),
+Jenkins tells Telegram about its builds. A build that **does something** says so when it starts, at its first:
+
+- check that runs (`Checks: lint-and-test, e2e`);
+- deploy (`Deploy 1.4.0 to Production`, with `waiting for approval in Jenkins` when the environment asks for one);
+- release (a release pull request, an owner's tag, `release-resume`, `actions-release`).
+
+How it ended comes as a reply to that message: passed, passed with warnings (unstable), failed with the reason, or
+stopped (a newer push replaced it, someone aborted it, or the 4-hour timeout), with how long it took and a link to
+the build. A reply notifies like a new message; an edit would not. A build that only reused or skipped its checks
+(most pushes to `develop`), or had nothing to do, sends nothing unless it fails: **every failed build says so**, the
+daily `tag-check` included.
+
+They go to the alerts' chat (`TELEGRAM_CHAT_ID`), or to `PIPELINE_TELEGRAM_CHAT_ID` when set (`off`: no notices,
+alerts unchanged). `scripts/platform.sh up` gives the controller the chat and the token
+([casc.telegram.yaml](../platform/jenkins/controller/casc.telegram.yaml), credential `pipeline-telegram`); the
+library binds it in one place, on the controller, never on an agent. A notice that Telegram does not take is a line
+in the build's log: it never fails or stops a build.
+
 ### GitHub Actions and the skip
 
 Windows and macOS builds cannot run in Jenkins; they stay GitHub Actions jobs, the catalog's `actionsChecks`.
