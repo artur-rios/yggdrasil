@@ -5,6 +5,7 @@ Compose file.
 """
 
 import os
+import re
 import pathlib
 import shlex
 import shutil
@@ -52,6 +53,7 @@ class AgentTests(unittest.TestCase):
                           'echo "TESTCONTAINERS_HOST_OVERRIDE=${TESTCONTAINERS_HOST_OVERRIDE-<unset>}"'
                           ' >>"$FAKE_DOCKER_LOG"\n'
                           'echo "YGG_TOOLCHAIN_CACHE=${YGG_TOOLCHAIN_CACHE-<unset>}" >>"$FAKE_DOCKER_LOG"\n'
+                          'echo "YGG_CHECK_CPUS=${YGG_CHECK_CPUS-<unset>}" >>"$FAKE_DOCKER_LOG"\n'
                           'if [[ "${1:-}" == info ]]; then\n'
                           '  echo "${FAKE_DOCKER_INFO:-$FAKE_ROOTLESS_INFO}"\n'
                           'fi\n')
@@ -68,6 +70,7 @@ class AgentTests(unittest.TestCase):
                         DOCKER_HOST="unix:///run/user/1001/docker.sock")
         self.env.pop("TESTCONTAINERS_HOST_OVERRIDE", None)
         self.env.pop("YGG_TOOLCHAIN_CACHE", None)
+        self.env.pop("YGG_CHECK_CPUS", None)
         self.bin = bin_dir
 
     def agent_env(self, **overrides):
@@ -269,6 +272,44 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("release agent", result.stderr)
         self.assertNotIn("docker compose", self.docker_calls())
+
+    # ---- YGG_CHECK_CPUS: the CPUs each check may use (run-check.sh --cpus) --------------------------------------
+
+    def test_given_no_cpus_in_agent_env_when_the_ci_agent_is_up_then_each_check_gets_the_ci_user_s_share(self):
+        self.agent_env()
+        self.env["YGG_CHECK_CPUS"] = "2"  # only agent.env counts, not the caller's environment
+        result = self.run_agent("up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.compose_value("YGG_CHECK_CPUS"), "6")
+
+    def test_given_the_default_when_compared_then_it_is_the_ci_slice_s_cpu_quota(self):
+        quota = re.search(r'"CPUQuota=(\d+)00%"', (SCRIPT.parent / "machine.sh").read_text()).group(1)
+        self.assertIn(f"CHECK_CPUS={quota}\n", SCRIPT.read_text())
+
+    def test_given_cpus_in_agent_env_when_up_then_they_are_handed_to_compose_and_0_is_no_limit(self):
+        for value, expected in (("3", "3"), ("0", "")):
+            with self.subTest(value=value):
+                self.log.unlink(missing_ok=True)
+                self.agent_env(YGG_CHECK_CPUS=value)
+                result = self.run_agent("up")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.compose_value("YGG_CHECK_CPUS"), expected)
+
+    def test_given_the_release_agent_when_up_then_its_steps_are_not_limited(self):
+        self.agent_env(JENKINS_AGENT_NAME="release")
+        result = self.run_agent("up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.compose_value("YGG_CHECK_CPUS"), "")
+
+    def test_given_cpus_that_are_not_a_whole_number_when_up_then_it_is_refused(self):
+        for value in ("1.5", "-1", "six", "1000", "06"):
+            with self.subTest(value=value):
+                self.log.unlink(missing_ok=True)
+                self.agent_env(YGG_CHECK_CPUS=value)
+                result = self.run_agent("up")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("YGG_CHECK_CPUS", result.stderr)
+                self.assertNotIn("docker compose", self.docker_calls())
 
 
 @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash on a POSIX system")

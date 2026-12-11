@@ -223,6 +223,7 @@ checks:                         # name -> a command run in a container; the name
     paths: ["src/**", "tests/**"]   # run only when a changed file matches (default: always; never empty)
     junit: "**/TestResults/*.xml"   # test results Jenkins collects
     archive: "out/**"               # files kept as the build's artifacts
+failFast: false                 # run every check to its end when one fails (default true: stop at the first)
 branchPolicy:                   # the branch policy check
   image: alpine/git
   run: scripts/branch-policy.sh
@@ -241,7 +242,26 @@ publish:                        # owner-tagged repositories only
   nuget: {image: mcr.microsoft.com/dotnet/sdk:10.0, run: ci/pack.sh, packages: "out/*.nupkg"}
 ```
 
-Every section is optional. Unknown keys at any level, and values of the wrong type, are errors that name
+Every section is optional. **`failFast`** (default `true`): a build stops at its first failure. A check that
+fails stops the other checks of the build, the running ones and those still waiting for a slot, and each says so
+on the commit (`Stopped: another check failed first`); a failed branch policy runs no check at all. `false` runs
+every check to its end and fails the build once all have reported, which shows every problem of a big change in one
+build at the cost of the slots the other checks keep. **Build with Parameters → `ALL_CHECKS`** does the same for
+one build. A stopped check is a failure: it is never reused, and the next build runs it.
+
+**List the checks cheapest first.** A build's checks ask for a slot of the ci agent in the order of the catalog
+entry's `checks` (catalog.yaml), so with `failFast` the quick ones (lint, analyze, a drift check) report first and a
+common mistake stops the build within minutes, before a long build or end-to-end run has taken a slot. The order
+changes nothing else: not which checks are required, nor how they are reused.
+
+**CPUs.** A check may use the ci agent's `YGG_CHECK_CPUS` (6 by default, the `ci` user's whole share:
+[cli.md](cli.md#build-agents)), as `docker run --cpus`. Cargo, the JVM (so Gradle), .NET and Go size themselves
+from that; `nproc`, Python's `os.cpu_count()`, Dart and Node count the host's processors instead, so a script
+passes `$YGG_CPUS` to them where they take a number: `flutter test --concurrency=$YGG_CPUS`, Playwright's
+`--workers`, `make -j`, `pytest -n auto` (which reads `PYTEST_XDIST_AUTO_NUM_WORKERS`, set to the same).
+`YGG_CPUS` is unset when the agent sets no limit: default to the tool's own count then.
+
+Unknown keys at any level, and values of the wrong type, are errors that name
 the field (`checks.unit.dockr: unknown field`). `image` and `run` are required wherever they appear,
 and so is `release.windows.workflow`. `credentials` keys are environment variable names. A check's name is
 lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit, and may not be `branch-policy`;
@@ -282,8 +302,11 @@ a release step never gets it ([setup.md, The toolchain cache](setup.md#the-toolc
 **Package caches.** With the same cache, every check has `PUB_CACHE`, `GRADLE_USER_HOME`, `NUGET_PACKAGES`,
 `npm_config_cache` and `APT_CONFIG` set to its repository's package cache under `/opt/yggdrasil/cache`, and, in an image
 with `ANDROID_HOME`, the cache's NDKs at `$ANDROID_HOME/ndk`. A script should leave those as they are (set them
-itself and it downloads as before) and never assume `~/.pub-cache`, `~/.gradle` or `~/.nuget/packages`. What a check
-downloads is kept only when it passes on a push to `develop`, `main` or `master`
+itself and it downloads as before) and never assume `~/.pub-cache`, `~/.gradle` or `~/.nuget/packages`. A file the
+script downloads by itself (a JDK, a browser, a tool's release) can be kept in `$YGG_DOWNLOAD_CACHE` when the script
+checks it against its pinned checksum before every use. Without `docker: true` the check sees its checkout at
+`/workspace`, the same path on every branch: a script should use paths relative to it, or `$PWD`, not the agent's.
+What a check downloads is kept only when it passes on a push to `develop`, `main` or `master`
 ([setup.md, Package caches](setup.md#package-caches)).
 
 Every file the release uploads, from any step, must have its own name (a release shows one file per name):
@@ -327,7 +350,7 @@ environment, `owner-tag`, or `none`) and `tags` (`v*` for applications).
 
 For a build of a branch the pipeline asks `python3 scripts/pipeline_config.py plan <job-id> <repo-dir>
 --statuses <file> --changed <file|-> --branch <name> [--library <version>] [--tested <file>] [--deploying]
-[--release] [--syncing]` what to do with each check the job needs, and gets a JSON list: `{name, action, reason,
+[--release] [--syncing] [--push]` what to do with each check the job needs, and gets a JSON list: `{name, action, reason,
 image, run, docker, credentials, junit, archive, fingerprint}`. The checks are the entry's `checks` in catalog order (with `--release`, the releasing job's
 release pull request: `repositoryChecks` instead), then, with `--deploying`, the `deploy.inputs` not among
 them, then, with `--syncing`, the `sync.inputs` not among those; each once, and nothing else of the file.
@@ -339,8 +362,9 @@ build of `main` can pass it.
   `<description>`, tab separated); `--changed` lists the changed files, one path per line, or is `-` when they are
   unknown; `--library` is the version of the yggdrasil library the build runs; `--tested` holds the statuses of
   the commits with the same tree as this one (each `get-statuses` line after the commit and a tab), which the
-  pipeline gives on a push to `develop` only; `--deploying` says the build deploys afterwards, `--syncing` that it
-  is a push to `main`, which syncs. `--library` and `--tested` may be left out; the flags come last, in any order.
+  pipeline gives on a push to `develop` or `release/*` and on a release pull request; `--deploying` says the build
+  deploys afterwards, `--syncing` that it is a push to `main`, which syncs, `--push` that the build is a push (not
+  a pull request) of `--branch`. `--library` and `--tested` may be left out; the flags come last, in any order.
 - `fingerprint` is 12 hex digits of a SHA-256 over what the check runs with (`name`, `image`, `run`, `docker`,
   `credentials`, `junit`, `archive`, but not `paths`) and `--library`. A check that passes is posted
   `Passed in Jenkins (plan <fingerprint>)`, so a later build can tell a pass of its own plan from any other.
@@ -348,7 +372,15 @@ build of `main` can pass it.
   created by anyone else is not trusted, and neither is a failure or a pending: those checks `run`. When that
   success was a pass of the same fingerprint, the reuse is posted `reused: passed in Jenkins on this commit (plan
   <fingerprint>)` and still counts for the next push of the same tree.
-- **reuse of a tested tree**, on a push to `develop` only (with `--tested` and `--branch develop`): the commit has
+- **defer**, on a push (`--push`): the check is a `deploy.inputs` check, another application of the repository
+  deploys on a push of `--branch` (an environment with `trigger: branch` whose `branches` match it), and this build
+  neither deploys with it nor syncs it, and has no success of its own for it on the commit. That application's job
+  runs it on the same commit, for its archive, and posts its status; this job runs nothing and posts nothing for it.
+  A library's `coverage`, which its docs site deploys from `main`, runs once instead of twice. It comes before
+  **skip** and the reuse of a tested tree, which post a success: the builds of a commit take turns, and a success
+  posted after the docs job's failure would hide it.
+- **reuse of a tested tree**, on a push to `develop` or `release/*` and on a release pull request (with `--tested`,
+  and a `--branch` of `develop` or `release/x.y.z`; a pull request's is its head branch): the commit has
   no result of Jenkins' own for the check, its `paths` do not skip it, and one of the commits with the same tree has
   a `success` by `forge.jenkinsUser` that says it passed under the **same fingerprint**: `Passed in Jenkins (plan
   <fingerprint>)`, `Passed in Jenkins on <short hash>, the same tree (plan <fingerprint>)` or `reused: passed in
@@ -362,22 +394,32 @@ build of `main` can pass it.
   itself changed: an image bump or a new command must run before it is merged.
 - **run**: everything else. On a `renovate/*` branch `credentials` is always `{}`.
 
-**A push to `develop` reuses what its pull request passed.** The pipeline gives `--tested` on a push to `develop`
-(never a pull request, a tag, `main`, `master` or `release/*`, which always run their checks): the statuses of the
-pushed commit's parents whose tree is the commit's own. The merge commit of a pull request that was up to date with
+**A push to `develop` reuses what its pull request passed, and a release what `develop` passed.** The pipeline
+gives `--tested` on a push to `develop` or `release/*` and on a release pull request (never another pull request, a
+tag, `main` or `master`, which run their checks; `main` after a release's merge runs every one again): the statuses
+of the commit's parents whose tree is the commit's own. The merge commit of a pull request that was up to date with
 `develop` has the tree of the pull request's head, its second parent, whose checks just passed; so its checks are
 reused instead of run again. A merge whose tree is new (the pull request was behind `develop`) has no such parent,
 and runs. What does not change: a `deploy.inputs` check still runs when the push deploys, and a `sync.inputs` check
 when it syncs (their archives are needed); the deploys follow as before. A reused check runs nothing, so the push's
 build has none of its `junit` results or `archive` (they are in the pull request's build: a coverage report, say),
 and it keeps nothing in the [package cache](setup.md#package-caches): that cache grows from the checks a push runs.
-A check that looks at the refs rather than the tree (whether the commit is a branch's tip) decides on the pull
-request's head; a `release/*` branch runs every check anyway.
+A release branch is cut from `develop`'s head, the
+very commit whose checks ran: its push (checked only when an environment deploys `release/*`) and its release pull
+request reuse them the same way, and only their deploy inputs run. A check that looks at the refs rather than the
+tree (whether the commit is a branch's tip) decides on the pull request's head; the push to `main` that follows a
+release's merge runs it again.
+
+**The builds of one commit take turns.** A merge into `develop`, the release branch cut from it and the release
+pull request start within seconds of each other, as do a library's job and its docs site's on `main`. Each plans
+and runs its checks under a lock of its own commit (`checks-<repository>-<commit>`), so it sees what the build
+before posted and reuses it instead of running it alongside.
 
 Reuse works across the jobs of one repository: when two of its entries list the same check, a success one job
 posted counts for the other's build of the same commit. A deploy input is the exception when the build deploys:
 it runs anyway, since its archive goes into the image. So a library's docs site, which runs `coverage` only as its
-deploy input (its own `checks` are empty), always runs it, whatever the library's job posted. A sync input is the
+deploy input (its own `checks` are empty), always runs it, whatever the library's job posted; on that push the
+library's job leaves `coverage` to it (**defer**, above). A sync input is the
 same on a push to `main` that syncs: its archive is what the sync copies.
 
 The branch policy is not a check of the file and is never reused. The command exits `1`, naming the

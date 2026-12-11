@@ -7,6 +7,69 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
+### Added
+
+- **`ygg cache ls` and `ygg cache clear`: look at and empty the checks' caches.** `ls` lists each repository's
+  package cache (size, age, last use), the Flutter SDKs and the ci engine's disk use; `clear <repository>` or
+  `clear --all` empties package caches, and `--docker` the engine's build cache. Safe while checks run: a running
+  check keeps the snapshot it started from. Run by the admin, as `ci` (`scripts/cache.sh`). See
+  [docs/cli.md](docs/cli.md#caches).
+- **A download cache for what a check's script fetches itself.** A check with a package cache now also gets
+  `YGG_DOWNLOAD_CACHE` (`/opt/yggdrasil/cache/downloads`), kept like the rest, for a JDK, a browser or a tool's
+  release that the script checks against its pinned checksum before each use.
+- **Build with Parameters → `CLEAR_CACHE`.** Empties the repository's package cache on the ci agent before that
+  build's checks run, from Jenkins, without a shell on the server.
+- **Each check is limited to the ci user's CPUs (`YGG_CHECK_CPUS`, default 6).** Checks run with `docker run
+  --cpus 6`, so Cargo, Gradle and .NET start 6 jobs instead of one per host CPU (the host has 32, and the ci user's
+  slice allows 6 for its four checks at once). The checks' scripts get `YGG_CPUS` (and pytest-xdist
+  `PYTEST_XDIST_AUTO_NUM_WORKERS`) for the tools that count the host's processors; `scripts/run_tests.py` uses
+  it. `0` in the ci agent's `agent.env` turns it off. Takes effect after `ygg agent up --user ci`.
+
+### Changed
+
+- **A release no longer checks again the code `develop` checked.** A release branch is cut from `develop`'s head,
+  so its push and its release pull request now reuse the passes of the commits of the same tree, as the push to
+  `develop` does since 0.17.0 (`Passed in Jenkins on <short hash>, the same tree`), and only their `deploy.inputs`
+  run. A `release/*` push that no environment deploys runs no check at all. `main` still runs every check after a
+  release's merge. See [docs/catalog.md](docs/catalog.md#which-checks-run).
+- **The builds of one commit take turns.** The push to `develop` of a merge, the release branch cut from it and its
+  release pull request used to start within seconds of each other and each run every check, none seeing the others'
+  results (a library's 2026.12.07 release ran its checks three times on one commit). Each build now plans and runs
+  its checks under a lock of its own commit (`checks-<repository>-<commit>`), holding no executor while it waits, so
+  it reuses what the build before it posted.
+- **A library's `coverage` runs once on `main`, not twice.** Its job and its docs site's both ran it on the same
+  commit; the library's job now leaves a check that another application of the repository runs as a deploy input on
+  a push of the same branch to that job (`plan`'s new `defer` action, `--push`), which posts its status.
+- **A build stops at its first failure.** A check that fails stops the build's other checks, running or still
+  waiting for a slot, each posting `Stopped: another check failed first` (a failure: never reused, run again by
+  the next build), and a failed branch policy runs no check; the ci agent's slots go to the next build at once.
+  `failFast: false` in `yggdrasil.yml`, or **Build with Parameters → `ALL_CHECKS`** for one build, runs every check
+  to its end as before. A check stopped by a newer push or by hand now says so too, instead of staying pending.
+  See [docs/catalog.md](docs/catalog.md#repository-pipeline-file).
+- **A check with a package cache sees its checkout at `/workspace`.** The agent's workspace path differs per branch
+  and per executor, and a compiler cache keys on absolute paths, so sccache could never reuse on a pull request what
+  `develop`'s build kept. A `docker: true` check, and the branch policy, still see the host path. A script that
+  wrote the agent's workspace path into its check should use `$PWD` instead.
+- **Checks that another check already does are dropped from the catalog.** The 12 .NET libraries keep
+  `coverage` only: their `ci/coverage.sh` now runs `ci/test.sh` (restore, `dotnet format`, the Release build)
+  before the tests. fortuna-api drops `check`, whose `scripts/openapi.py --check` its `test` now runs.
+  alexandria-ui keeps `test` and `integration`: `test` runs `ci/analyze.sh` first and `integration` ends with the
+  release build. chimera keeps `analyze-and-test`, `browser-tests`, `native-linux`, `container` and
+  `accessibility-performance`: `analyze-and-test` already ran the six contract checks' tests, and now also does
+  the extra steps of `build-contract` and `generated-library`. `docs/migration-checklist.md` ("Check names") says
+  which check does each dropped one's work. **Upgrading:** right after moving the pin, run
+  `python3 scripts/rules.py` with the owner's token for those 15 repositories (dotnet-configuration, dotnet-data,
+  dotnet-extensions, dotnet-jwt, dotnet-logging, dotnet-mediator, dotnet-messaging, dotnet-output,
+  dotnet-test-util, dotnet-util, dotnet-validation, dotnet-webapi-util, chimera, fortuna-api, alexandria-ui):
+  until it runs, their branch rules still require the dropped statuses, which nothing posts any more, and their
+  pull requests wait. The dropped definitions can then leave each repository's `yggdrasil.yml`; chimera's cleanup
+  also updates `REQUIRED_CHECKS` in `tool/validate_yggdrasil_contract.py`, so release chimera only after it.
+- **mosaic-ui, fortuna-api and fortuna-ui list their checks cheapest first.** A build's checks take the ci
+  agent's slots in the catalog's order and it stops at the first failure, so a quick check that fails now stops
+  the build before the long ones take slots. Branch rules compare the required checks as a set: nothing to apply.
+
 ## [0.18.0] - 2026-12-10
 
 ### Added
@@ -1980,7 +2043,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/artur-rios/yggdrasil/compare/v0.15.0...v0.16.0

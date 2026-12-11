@@ -4,7 +4,7 @@
     python3 scripts/pipeline_config.py describe <job-id> <repo-dir>
     python3 scripts/pipeline_config.py plan <job-id> <repo-dir> --statuses <file> --changed <file|-> --branch <name>
                                             [--library <version>] [--tested <file>]
-                                            [--deploying] [--release] [--syncing]
+                                            [--deploying] [--release] [--syncing] [--push]
 
 describe prints one JSON document on stdout, {"entry", "config", "errors", "warnings", "repositoryChecks",
 "syncs"}, and exits 1 when there are errors (or the job is unknown):
@@ -28,16 +28,18 @@ deploy.inputs names when it deploys and the sync.inputs when it syncs; the file'
 another entry's, and that job leaves them alone (no run, no status). Only the repository's deciding entry
 syncs (catalog.repository_entries: the first), so the `sync` section is judged for that job alone.
 
-plan prints a JSON list, one entry per check the job needs (needed_checks): name, action (run, reuse or
-skip), reason, image, run, docker, credentials, junit, archive and fingerprint. --statuses is `forge.sh
+plan prints a JSON list, one entry per check the job needs (needed_checks): name, action (run, reuse, skip
+or defer), reason, image, run, docker, credentials, junit, archive and fingerprint. --statuses is `forge.sh
 get-statuses` output, --changed lists the changed files one per line ("-": unknown, every check runs),
 --library the version of the yggdrasil library the build runs (part of each fingerprint), --tested the
 statuses of the commits with the same tree as this one (each `forge.sh get-statuses` line after the commit
-and a tab; only a push to develop gives it: see plan_checks()), --deploying says the build deploys
+and a tab; a push to develop or release/* and a release pull request give it: see plan_checks()), --deploying says the build deploys
 afterwards (deploy.inputs are needed too), --release that it is a release pull request of the job that
 releases (every entry's checks are needed: it deploys production before it merges), --syncing that the
-build syncs afterwards (sync.inputs are needed too; only the job that syncs). --library and --tested may be
-left out; the flags come last, in any order. See plan_checks(); exit 1 when the file is invalid.
+build syncs afterwards (sync.inputs are needed too; only the job that syncs), --push that the build is a push of
+--branch, not a pull request (a check another application of the repository runs as a deploy input on a push of
+that branch is left to it: deferred_checks()). --library and --tested may be left out; the flags come last, in any
+order. See plan_checks(); exit 1 when the file is invalid.
 
 A repository without a yggdrasil.yml is not an error: it behaves as it did before the file existed
 (deploys only; the pipeline asks nothing else of it).
@@ -91,8 +93,10 @@ SYNC_PATH = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*")
 # A commit, as the git server and git name it.
 COMMIT = re.compile(r"[0-9a-f]{40}")
-# The one branch whose pushes count the passes of a commit with the same tree (plan_checks(), `tested`).
-TESTED_BRANCH = "develop"
+# The branches whose builds count the passes of a commit with the same tree (plan_checks(), `tested`): develop,
+# whose push merged a pull request that was just checked, and a release branch, cut from develop's head (its push
+# and its release pull request). Never main: the push after a release's merge checks everything again.
+TESTED_BRANCH = re.compile(r"develop|release/\d+\.\d+\.\d+")
 # The descriptions of a status that says a check ran and passed under the plan with that fingerprint, as the
 # Jenkins library posts them: run here; reused from a commit with the same tree; reused on this commit, from
 # one of the three. Whole descriptions only: a skip's reason ("skipped: no changes under <paths>") names the
@@ -210,6 +214,12 @@ SECTIONS = {
 }
 
 
+# The file's top-level settings, besides `checks` and the sections: name -> validator.
+#   failFast  false: every check of a build runs to its end even when one fails (the Jenkins library stops the
+#             others at the first failure otherwise, and a failed branch policy runs no check)
+SETTINGS = {"failFast": _flag}
+
+
 def _section(where, value, fields, errors):
     """`value` must be a mapping of the fields in `fields` (a validator and whether it is required,
     or, for a nested section, another such mapping)."""
@@ -231,9 +241,12 @@ def _section(where, value, fields, errors):
 def _errors_in(config):
     errors = []
     if not isinstance(config, dict):
-        return [f"{CONFIG_FILE}: a mapping with {', '.join(['checks', *SECTIONS])}"]
-    for key in cat._keys(set(config) - {"checks", *SECTIONS}):
-        errors.append(f"{key}: unknown field (one of {', '.join(['checks', *SECTIONS])})")
+        return [f"{CONFIG_FILE}: a mapping with {', '.join(['checks', *SECTIONS, *SETTINGS])}"]
+    for key in cat._keys(set(config) - {"checks", *SECTIONS, *SETTINGS}):
+        errors.append(f"{key}: unknown field (one of {', '.join(['checks', *SECTIONS, *SETTINGS])})")
+    for name, validator in SETTINGS.items():
+        if name in config:
+            validator(name, config[name], errors)
     if "checks" in config:
         checks = config["checks"]
         if not isinstance(checks, dict):
@@ -420,6 +433,28 @@ def sync_inputs(config):
             if (checks.get(name) or {}).get("archive")]
 
 
+def deploy_inputs(config):
+    """The file's deploy.inputs, in its order: the checks an application's deploy runs for their archives."""
+    return list(((config or {}).get("deploy") or {}).get("inputs") or [])
+
+
+def deferred_checks(catalog, entry, config, branch):
+    """{check: the application that runs it} on a push of `branch`: the file's deploy.inputs, when another
+    application of the repository (entries_of: a library's docs site, an application's docs) deploys on a push of
+    that branch (an environment with trigger: branch whose `branches` match it). That job runs them on the same
+    commit, as its deploy's inputs, and posts their statuses, so this one leaves them to it (plan_checks()'s
+    `defer`). The first such application in catalog order names each; {} when there is none."""
+    deferred = {}
+    for other in cat.repository_entries(catalog).get(entry["repository"], []):
+        if other["id"] == entry["id"] or other["kind"] != "application":
+            continue
+        if any(env["trigger"] == "branch" and cat.matches_branch(env, branch)
+               for env in cat.resolve(catalog, other["id"])):
+            for name in deploy_inputs(config):
+                deferred.setdefault(name, other["id"])
+    return deferred
+
+
 def _described(entry):
     return f"an {entry['kind']} with release: {entry['release']}"
 
@@ -528,14 +563,14 @@ def needed_checks(config, entry, deploying=False, release_checks=None, syncing=F
 
 
 def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deploying=False, release_checks=None,
-                syncing=False, tested=None, library=""):
+                syncing=False, tested=None, library="", deferred=None):
     """What to do with each check this job needs (needed_checks(): `entry`'s catalog checks, or
     `release_checks` on a release pull request, then the deploy inputs when `deploying`, then the sync inputs
     when `syncing`), in that order.
     The file's other checks are not planned: another catalog entry of the repository runs them, or nobody
     does (describe warns). A list of
 
-        name, action, reason   action is run, reuse or skip; reason says why, for the build log
+        name, action, reason   action is run, reuse, skip or defer; reason says why, for the build log
         image, run, docker, credentials, junit, archive   what to run it with (docker false, credentials {},
                                                          junit and archive None when the file has none)
 
@@ -546,12 +581,19 @@ def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deployin
             success says the check passed under this very plan (PASSED, the same fingerprint), the reason
             says so too, "reused: passed in Jenkins on this commit (plan <fingerprint>)", so a later push
             of the same tree can count it.
+    defer   `deferred` ({check: the application that runs it}: deferred_checks(), on a push) names the check,
+            this build neither deploys with it nor syncs it, and it has no success of Jenkins' own on the commit:
+            another job of the repository runs it on this commit as a deploy input and posts its status. Running
+            it here too would only run it twice (a library's coverage, which its docs site deploys from main). Before
+            skip and the reuse of a tested tree, which post a success: posted after the other job's result (the
+            builds of a commit take turns), that success would hide its failure.
     skip    the check has `paths`, the changed files are known and none matches one of them. An empty
             `paths` is no restriction, and changed None (unknown: no base to compare with) runs it. A
             change to yggdrasil.yml itself matches every check's `paths`: it may move the image or the
             command a check runs with (a Renovate image bump changes nothing else), so the check is run.
-    reuse   (of a tested tree) a push to develop (`branch` TESTED_BRANCH, and `tested` given: only the
-            Jenkins library knows a push from a pull request, and gives it on a push to develop alone), the
+    reuse   (of a tested tree) a push to develop or release/*, or a release pull request (`branch` matches
+            TESTED_BRANCH, and `tested` given: only the Jenkins library knows a push from a pull request, and
+            gives it to those builds alone; a pull request's --branch is its head branch), the
             commit has no result of Jenkins' own for the check, and one of the `tested` commits -- the
             commits with the same tree as this one, in order, each with its statuses -- has a `success` by
             `jenkins_user` whose description says the check passed under the same fingerprint (PASSED):
@@ -572,7 +614,7 @@ def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deployin
     latest = _latest(statuses)
     # The commits of the same tree count on a push to develop only.
     trees = None
-    if tested is not None and branch == TESTED_BRANCH:
+    if tested is not None and TESTED_BRANCH.fullmatch(branch):
         trees = [(commit, _latest(found)) for commit, found in tested]
     no_secrets = branch.startswith("renovate/")
     planned = []
@@ -591,6 +633,10 @@ def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deployin
             reason = (f"reused: passed in Jenkins on this commit (plan {fingerprint})"
                       if _passed(state, creator, description, jenkins_user) == fingerprint
                       else f"reused: success by {jenkins_user} on this commit")
+        elif name in (deferred or {}) and not (deploying and name in deploy_inputs(config)) \
+                and not (syncing and name in sync_inputs(config)):
+            action, reason = "defer", (f"left to {deferred[name]}: it runs it on this commit as a deploy input "
+                                       f"of a push to {branch}, and posts its status")
         elif (paths and changed is not None and CONFIG_FILE not in changed
               and not any(glob_match(glob, path) for glob in paths for path in changed)):
             action, reason = "skip", f"skipped: no changes under {', '.join(paths)}"
@@ -724,17 +770,20 @@ PLAN_OPTIONAL = ("--library", "--tested")
 # names are needed too; --release, a release pull request of the job that releases, so every check main
 # requires of the repository is (it deploys production before it merges); --syncing, the build syncs afterwards,
 # so the checks sync.inputs names are needed too.
-PLAN_FLAGS = ("--deploying", "--release", "--syncing")
+# --push, the build is a push of --branch (not a pull request): the deploy inputs of another application of the
+# repository that deploys on a push of that branch are left to it (deferred_checks()).
+PLAN_FLAGS = ("--deploying", "--release", "--syncing", "--push")
 
 
 def plan(catalog, job_id, repo_dir, statuses_file, changed_file, branch, deploying=False, release=False,
-         syncing=False, library="", tested_file=None):
+         syncing=False, library="", tested_file=None, push=False):
     """The list `plan` prints: plan_checks() for the job's file, with the catalog's Jenkins user. A file
     that is invalid, or breaks the catalog's rules, is a ConfigError naming every problem, and so is
     `release` for a job that does not release. `syncing` is the build's wish (a push to main): it adds the sync
     inputs only for the job that syncs (describe's `syncs`), and nothing for any other, or for a file without
     a sync section. `changed_file` lists one path per line, or is "-" when the changes are unknown;
-    `tested_file`, when given, holds the statuses of the commits with the same tree (read_tested())."""
+    `tested_file`, when given, holds the statuses of the commits with the same tree (read_tested()); `push`, that
+    the build is a push of `branch`, so deferred_checks() are left to the job that deploys with them."""
     document = describe(catalog, job_id, repo_dir)
     if document["errors"]:
         raise ConfigError(document["errors"])
@@ -748,10 +797,11 @@ def plan(catalog, job_id, repo_dir, statuses_file, changed_file, branch, deployi
         lines = (line.rstrip("\r") for line in _read(changed_file, "changed files").split("\n"))
         changed = [line for line in lines if line]
     tested = None if tested_file is None else read_tested(_read(tested_file, "tested statuses"))
+    deferred = deferred_checks(catalog, document["entry"], document["config"], branch) if push else None
     return plan_checks(document["config"], document["entry"], statuses, changed, branch,
                        cat.forge(catalog)["jenkinsUser"], deploying,
                        document["repositoryChecks"] if release else None, syncing and document["syncs"],
-                       tested, library)
+                       tested, library, deferred)
 
 
 def _command(argv):
@@ -771,7 +821,8 @@ def _command(argv):
         options = dict(zip(names, words[4::2]))
         return lambda catalog: plan(catalog, words[1], words[2], options["--statuses"], options["--changed"],
                                     options["--branch"], "--deploying" in flags, "--release" in flags,
-                                    "--syncing" in flags, options.get("--library", ""), options.get("--tested"))
+                                    "--syncing" in flags, options.get("--library", ""), options.get("--tested"),
+                                    "--push" in flags)
     return None
 
 

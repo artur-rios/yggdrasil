@@ -1753,10 +1753,10 @@ other instead (one lock per repository, so two releases never overlap).
 
 | Event | A repository **without** `yggdrasil.yml` | A repository **with** one |
 |---|---|---|
-| Pull request into `develop` (or, under the `basic` rules, into `main` or `master`) | Nothing (on GitHub the Branch Policy workflow and Actions check it) | `branch-policy`, then the job's checks (its catalog entry's `checks`), as statuses on the head commit; the build fails once all have reported if any failed. On Forgejo with a `mirror`, the `actionsChecks` are copied from GitHub Actions too ([below](#github-actions-and-the-skip)) |
+| Pull request into `develop` (or, under the `basic` rules, into `main` or `master`) | Nothing (on GitHub the Branch Policy workflow and Actions check it) | `branch-policy`, then the job's checks (its catalog entry's `checks`), as statuses on the head commit; the first failure stops the other checks and fails the build (`failFast: false` in `yggdrasil.yml`, or **Build with Parameters → `ALL_CHECKS`**, runs them all to their end). On Forgejo with a `mirror`, the `actionsChecks` are copied from GitHub Actions too ([below](#github-actions-and-the-skip)) |
 | Pull request into `main` from anything but `release/x.y.z` | Nothing | `branch-policy` fails it (a `basic` repository passes it) |
 | Release pull request `release/x.y.z` → `main` | GitHub: every GitHub Actions check waited for, each release environment deployed, then merged, tagged and released as before. Forgejo: the same steps without release files | The pipeline of [Releases](#releases) below: checks, GitHub Actions checks (or the skip), deploys, merge, tag, files, publication |
-| Push to `develop`, `main` or `release/*` (and `master` under the `basic` rules) | Deploys to the environments whose `trigger: branch` globs match | The job's checks first, and its `deploy.inputs` when it deploys (reused or skipped where the rules allow; on `develop`, a pass of the merged pull request's head is reused when the tree is the same); the deploys only if every check passed, and of the commit the checks saw |
+| Push to `develop` or `main` (and `master` under the `basic` rules), and to `release/*` when an environment deploys it | Deploys to the environments whose `trigger: branch` globs match | The job's checks first, and its `deploy.inputs` when it deploys (reused or skipped where the rules allow; on `develop` and `release/*`, a pass on a commit of the same tree is reused); the deploys only if every check passed, and of the commit the checks saw. A `release/*` push that deploys nothing runs no check: its release pull request reuses `develop`'s |
 | Push to another branch that a `branches` glob matches | Deploys | Deploys, with no checks |
 | Tag matching an owner-tagged entry's `tags`, at most a day old | The tag is read on the release agent and must be on `main`; nothing else happens | What the file declares: release files and/or NuGet packages ([Owner tags and NuGet](#owner-tags-and-nuget)) |
 | **Build with Parameters → `DEPLOY_TO`** | Deploys the branch to a `manual` or `branch` environment, no checks | The same |
@@ -1810,7 +1810,13 @@ request was up to date with `develop`: a check whose pass on a parent with the s
 posted `Passed in Jenkins on <short hash>, the same tree (plan <fingerprint>)` and not run again. Any check it
 cannot prove that way runs: one the pull request skipped by its `paths`, one that passed under another plan (a
 `renovate/*` build, which binds no credentials, or before a yggdrasil upgrade), one whose status somebody else
-posted. Only `develop` does this; `main`, `release/*`, `master` and tags always run every check. The deploys,
+posted. **A release reuses what `develop` passed** the same way: its branch is cut from `develop`'s head, so the
+push of `release/x.y.z` (checked only when an environment deploys it) and its release pull request reuse those
+passes, and only their `deploy.inputs` run. `main`, `master`, tags and other pull requests run every check; the
+push to `main` after a release's merge is the full run of the release. The builds of one commit take turns (a lock
+per repository and commit), so a release cut seconds after its merge waits for `develop`'s push and reuses its
+results instead of racing it; a library's job and its docs site's on `main` take turns too, and the library leaves
+`coverage` to the docs site, which runs it for its image. The deploys,
 `deploy.inputs` and `sync.inputs` are unchanged (those inputs still run, for their archives), but a reused check
 collects no `junit` or `archive` in the push's build (look in the pull request's build) and keeps nothing in the
 [package cache](#package-caches). The details: [Which checks run](catalog.md#which-checks-run).
@@ -1874,8 +1880,9 @@ after a day. To look, as the admin: `sudo -u ci du -sh /home/ci/agent/toolchains
 
 What a check downloads itself is kept too, per repository (`scripts/package_cache.py`): pub's packages, Gradle's
 distributions and dependencies, the Android NDK that Gradle installs, NuGet's and npm's packages, the `.deb`
-files `apt-get` fetches, and, for a Rust check that asks for them, Cargo's downloads, sccache's compiled crates,
-cargo-xwin's Windows SDK and rustup's toolchains.
+files `apt-get` fetches, for a Rust check that asks for them, Cargo's downloads, sccache's compiled crates,
+cargo-xwin's Windows SDK and rustup's toolchains, and whatever a check's script downloads by itself into
+`YGG_DOWNLOAD_CACHE`.
 
 - Every check of a repository gets that repository's current **snapshot** as an overlay at `/opt/yggdrasil/cache`,
   with `PUB_CACHE`, `GRADLE_USER_HOME`, `NUGET_PACKAGES` and `npm_config_cache` pointing into it, and `APT_CONFIG`
@@ -1893,6 +1900,15 @@ cargo-xwin's Windows SDK and rustup's toolchains.
 
   Each check sees its own copy of the snapshot, so several sccache servers never share a directory (sccache's local
   cache supports one at a time). mosaic-ui's `ci/lib/rust.sh` (`rust_cache`) is the example.
+- **Downloads**: `YGG_DOWNLOAD_CACHE` is `/opt/yggdrasil/cache/downloads`, for what a check's script fetches by
+  itself (a JDK, a browser, a tool's release binary, a CEF build). The script keeps the file there under a name
+  that says its version, and checks it against its pinned checksum **every time** before it uses it, as it did
+  after downloading: a cached file is trusted no more than a downloaded one.
+- **The same path on every branch**: a check with a package cache and without `docker: true` sees its checkout at
+  `/workspace`, not at the agent's workspace path, which differs per branch and per executor. A compiler cache
+  keys on absolute paths (sccache hashes them, and `OUT_DIR`), so without this a pull request's build would never
+  hit what `develop`'s kept. A `docker: true` check still sees its checkout at the host path: the containers it
+  starts and the images it builds take host paths, which the engine resolves.
 - What the check writes there is its own and is thrown away, **unless the build is a push to `develop`, `main` or
   `master` and the check passed**. Then what it added becomes the repository's next snapshot: hard links to the last
   one plus the new files, so a snapshot costs links, not a copy. A check that only rewrote files (a lock, an index)
@@ -1928,9 +1944,24 @@ sites' images), whose layers the engine's build cache already keeps.
 is about the size of what was downloaded (a Rust repository's crates, a few hundred MB; cargo-xwin's SDK and a
 rustup toolchain, a GB or two). A snapshot that was replaced is kept for a day (a check may still read it), then removed.
 Every 30 days a repository's cache starts over from nothing, so packages nothing uses any more go. A repository
-whose checks have not run for 30 days loses its cache. To look, as the admin:
-`sudo -u ci du -sh /home/ci/agent/toolchains/packages/*`. To empty one, remove its directory while none of its checks
-runs.
+whose checks have not run for 30 days loses its cache.
+
+**Looking and clearing**, as the admin ([cli.md, Caches](cli.md#caches)):
+
+```bash
+ygg cache ls                         # every repository's cache: size, age, last use; the SDKs; the engine's disk use
+ygg cache clear mosaic-ui            # its next check starts from an empty package cache
+ygg cache clear --all                # every repository's
+ygg cache clear --docker             # the engine's whole build cache (docker build steps' layers)
+```
+
+From Jenkins, **Build with Parameters → `CLEAR_CACHE`** empties the repository's package cache before that build's
+checks run (it clears nothing when the build has no check to run).
+
+`clear` is safe while checks run: it retires the current snapshot the way the 30-day reset does, so a running check
+keeps the one it started from (removed a day later), and the next one starts empty. The cache fills again from the
+next passing check of a push to `develop` or `main`. Clear it when a cached package or compiler output is suspected
+of breaking a build, or to win back disk.
 
 ### GitHub Actions and the skip
 

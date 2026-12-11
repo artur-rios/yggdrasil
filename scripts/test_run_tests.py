@@ -139,12 +139,18 @@ class RunTestsTests(unittest.TestCase):
             self.assertEqual(run_tests.workers_wanted(None), 5)
 
     def test_given_neither_when_counted_then_it_is_the_processors_up_to_the_maximum_and_at_least_one(self):
-        environment = {k: v for k, v in run_tests.os.environ.items() if k != "YGG_TEST_WORKERS"}
+        environment = {k: v for k, v in run_tests.os.environ.items() if k not in ("YGG_TEST_WORKERS", "YGG_CPUS")}
         with mock.patch.dict(run_tests.os.environ, environment, clear=True):
             for processors, expected in ((2, 2), (64, run_tests.MAX_WORKERS), (None, 1)):
                 cpu_count = mock.patch.object(run_tests.os, "cpu_count", return_value=processors)
                 with self.subTest(processors=processors), cpu_count:
                     self.assertEqual(run_tests.workers_wanted(None), expected)
+
+    def test_given_the_check_s_cpus_when_counted_then_they_win_over_the_host_s_processors(self):
+        environment = {k: v for k, v in run_tests.os.environ.items() if k != "YGG_TEST_WORKERS"}
+        with mock.patch.dict(run_tests.os.environ, dict(environment, YGG_CPUS="3"), clear=True), \
+                mock.patch.object(run_tests.os, "cpu_count", return_value=32):
+            self.assertEqual(run_tests.workers_wanted(None), 3)
 
 
 if __name__ == "__main__":

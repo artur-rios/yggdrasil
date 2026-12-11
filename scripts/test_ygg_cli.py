@@ -198,6 +198,18 @@ class MachineCommandTests(unittest.TestCase):
         for arguments in (("agent", "up", "--user", "ygg"), ("agent", "up"), ("agent", "--user", "ci")):
             self.assertEqual(ygg(*arguments).returncode, 2, arguments)
 
+    def test_given_cache_commands_when_parsed_then_host_sh_gets_them(self):
+        self.assertEqual(self.handed_over("cache", "ls"), self.host_sh("cache", "ls"))
+        self.assertEqual(self.handed_over("cache", "clear", "mosaic-ui"), self.host_sh("cache", "clear", "mosaic-ui"))
+        self.assertEqual(self.handed_over("cache", "clear", "--all", "--docker"),
+                         self.host_sh("cache", "clear", "--all", "--docker"))
+        self.assertEqual(self.handed_over("cache", "clear", "--docker"), self.host_sh("cache", "clear", "--docker"))
+
+    def test_given_cache_clear_of_nothing_or_of_a_repository_and_all_when_parsed_then_it_is_a_usage_error(self):
+        for arguments in (("cache", "clear"), ("cache", "clear", "mosaic-ui", "--all"), ("cache",),
+                          ("cache", "prune")):
+            self.assertEqual(ygg(*arguments).returncode, 2, arguments)
+
     def test_given_backup_run_when_parsed_then_host_sh_gets_backup_run(self):
         self.assertEqual(self.handed_over("backup", "run"), self.host_sh("backup", "run"))
         self.assertEqual(self.handed_over("backup", "list"), self.host_sh("backup", "list"))
@@ -251,6 +263,20 @@ class MachineOperationTests(unittest.TestCase):
 
     def test_given_an_agent_command_or_user_it_does_not_know_when_passed_to_host_sh_then_host_sh_refuses_it(self):
         for arguments in (("agent", "restart", "ci"), ("agent", "up", "ygg"), ("agent", "up")):
+            result = self.host_sh(*arguments)
+            self.assertEqual(result.returncode, 1, arguments)
+            self.assertIn("usage:", result.stderr, arguments)
+        self.assertFalse(self.calls.exists())
+
+    def test_given_cache_clear_when_host_sh_runs_it_then_the_checkouts_cache_sh_runs_as_ci(self):
+        result = self.host_sh("cache", "clear", "mosaic-ui", "--docker")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        line = self.calls.read_text().strip()
+        self.assertTrue(line.startswith("-u ci env XDG_RUNTIME_DIR=/run/user/1001 "), line)
+        self.assertTrue(line.endswith(f" {SCRIPTS.parent}/scripts/cache.sh clear mosaic-ui --docker"), line)
+
+    def test_given_a_cache_action_it_does_not_know_when_passed_to_host_sh_then_host_sh_refuses_it(self):
+        for arguments in (("cache", "prune"), ("cache",)):
             result = self.host_sh(*arguments)
             self.assertEqual(result.returncode, 1, arguments)
             self.assertIn("usage:", result.stderr, arguments)

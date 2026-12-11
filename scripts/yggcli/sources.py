@@ -16,7 +16,7 @@ TYPED = {"directory", "file", "version", "number", "domain"}
 OPEN = {"scope", "key", "assignment", "change"}
 KNOWN = TYPED | OPEN | {"application", "host-application", "app-of-environment", "environment",
                         "host-environment", "app-environment", "app-host-environment", "service",
-                        "app-option", "environment-option", "command", "repository"}
+                        "app-option", "environment-option", "command", "repository", "git-repository"}
 
 KEY_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -113,6 +113,11 @@ def _repositories(ctx, values):
         yield Choice(repository)
 
 
+def _git_repositories(ctx, values):
+    for repository in ctx.repository_names():
+        yield Choice(repository)
+
+
 def _host_applications(ctx, values):
     for application in ctx.host_applications():
         yield Choice(application, ", ".join(ctx.app_host_environments(application)))
@@ -171,6 +176,7 @@ _CHOICES = {
     "host-environment": _host_environments, "app-environment": _app_environments,
     "app-host-environment": _app_host_environments, "environment-option": _environment_options,
     "app-option": _app_options, "command": _commands, "repository": _repositories,
+    "git-repository": _git_repositories,
 }
 
 

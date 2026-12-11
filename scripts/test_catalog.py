@@ -313,19 +313,15 @@ class ChimeraCatalogTests(unittest.TestCase):
         self.assertEqual(application["container"], {"service": "web"})
         self.assertTrue(application["releaseArtifacts"])
         # The checks Jenkins runs, named as in chimera's yggdrasil.yml; Cross-platform, which only gathered the
-        # browser, Safari and native results on GitHub, is gone: each is required by itself.
+        # browser, Safari and native results on GitHub, is gone: each is required by itself. The contract checks
+        # (cleanup, version, build, evaluate-projects, minimal and generated library) only ran test files
+        # analyze-and-test runs too, which now also does their two extras (ReportGenerator, the generated library).
         self.assertEqual(application["checks"], [
             "analyze-and-test",
             "browser-tests",
             "native-linux",
             "container",
             "accessibility-performance",
-            "cleanup-contract",
-            "generated-library",
-            "evaluate-projects",
-            "version-contract",
-            "build-contract",
-            "minimal-library",
         ])
         self.assertIn("Safari", application["actionsChecks"])
         self.assertIn("Native (windows)", application["actionsChecks"])
@@ -676,7 +672,7 @@ class RepositoryTests(unittest.TestCase):
     def test_given_the_repository_catalog_when_read_then_the_libraries_are_released_by_their_owners_bare_tags(self):
         entries = {entry["id"]: entry for entry in c.repositories(c.load())}
         self.assertEqual(entries["dotnet-util"], {
-            "id": "dotnet-util", "checks": ["test", "coverage"], "actionsChecks": [],
+            "id": "dotnet-util", "checks": ["coverage"], "actionsChecks": [],
             "credentials": ["reportgenerator-license"], "releaseCredentials": [], "release": "owner-tag",
             "tags": "[0-9]*", "rules": "release"})
         self.assertEqual(entries["yggdrasil"]["release"], "owner-tag")

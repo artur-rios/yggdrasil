@@ -115,13 +115,13 @@ and macOS jobs, by the name GitHub reports). `scripts/test_catalog.py` checks th
 | alexandria-api | `ci.yml/check on ubuntu-latest` | check `lint-and-test` (GitHub: `fmt, clippy, test`) |
 | alexandria-api | `ci.yml/performance on ubuntu-latest` | not required: `performance (non-gating)` stays a GitHub Actions workflow, run on the GitHub copy (pushes only, never gating); neither a catalog check nor an actionsCheck |
 | alexandria-docs | `deploy.yml/build on ubuntu-latest` | check `build` (the site's image, as the Pages build ran on every pull request) |
-| alexandria-ui | `ci.yml/analyze on ubuntu-latest` | check `analyze` |
+| alexandria-ui | `ci.yml/analyze on ubuntu-latest` | check `test` (runs `ci/analyze.sh` first) |
 | alexandria-ui | `ci.yml/test on windows-latest` | actionsCheck `Unit and widget tests (windows)` |
 | alexandria-ui | `ci.yml/test on ubuntu-latest` | check `test` |
 | alexandria-ui | `ci.yml/integration on windows-latest` | actionsCheck `Integration (windows)` |
 | alexandria-ui | `ci.yml/integration on ubuntu-latest` | check `integration`; its sandboxed page-engine test is the actionsCheck `Sandboxed page engine (linux)` (Chromium's sandbox needs user namespaces a Jenkins check container doesn't have) |
 | alexandria-ui | `ci.yml/build on windows-latest` | actionsCheck `Release build (windows)` |
-| alexandria-ui | `ci.yml/build on ubuntu-latest` | check `build` |
+| alexandria-ui | `ci.yml/build on ubuntu-latest` | check `integration` (ends with the release build) |
 | alexandria-ui | `release.yml/windows on windows-latest` | release.windows |
 | algorithm-practice | `yggdrasil.yml/lint on jenkins` | check `lint` |
 | algorithm-practice | `yggdrasil.yml/build on jenkins` | check `build` |
@@ -147,17 +147,17 @@ and macOS jobs, by the name GitHub reports). `scripts/test_catalog.py` checks th
 | chimera | `ci.yml/cross-platform on ubuntu-latest` | dropped: it only gathered the browser, Safari and native results, each required by itself now (the spec) |
 | chimera | `ci.yml/container on ubuntu-latest` | check `container` |
 | chimera | `ci.yml/accessibility-performance on ubuntu-latest` | check `accessibility-performance` |
-| chimera | `dotnet-clean.yml/cleanup-contract on ubuntu-latest` | check `cleanup-contract` |
+| chimera | `dotnet-clean.yml/cleanup-contract on ubuntu-latest` | check `analyze-and-test` (runs these tests too) |
 | chimera | `dotnet-clean.yml/cleanup-contract on windows-latest` | actionsCheck `Artifact cleanup (windows-latest)` |
-| chimera | `dotnet-library-scaffold.yml/generated-library on ubuntu-latest` | check `generated-library` |
+| chimera | `dotnet-library-scaffold.yml/generated-library on ubuntu-latest` | check `analyze-and-test` (runs these tests too, and `tool/verify_dotnet_library.dart`) |
 | chimera | `dotnet-library-scaffold.yml/generated-library on windows-latest` | actionsCheck `Generated NuGet library (windows-latest)` |
-| chimera | `dotnet-project.yml/evaluate-projects on ubuntu-latest` | check `evaluate-projects` |
+| chimera | `dotnet-project.yml/evaluate-projects on ubuntu-latest` | check `analyze-and-test` (runs these tests too) |
 | chimera | `dotnet-project.yml/evaluate-projects on windows-latest` | actionsCheck `.NET project evaluation (windows-latest)` |
-| chimera | `dotnet-version.yml/version-contract on ubuntu-latest` | check `version-contract` |
+| chimera | `dotnet-version.yml/version-contract on ubuntu-latest` | check `analyze-and-test` (runs these tests too) |
 | chimera | `dotnet-version.yml/version-contract on windows-latest` | actionsCheck `Project version editing (windows-latest)` |
-| chimera | `dotnet-workflows.yml/build-contract on ubuntu-latest` | check `build-contract` |
+| chimera | `dotnet-workflows.yml/build-contract on ubuntu-latest` | check `analyze-and-test` (runs these tests too, with ReportGenerator) |
 | chimera | `dotnet-workflows.yml/build-contract on windows-latest` | actionsCheck `.NET build, coverage and process lifecycle (windows-latest)` |
-| chimera | `minimal-dotnet-library.yml/minimal-library on ubuntu-latest` | check `minimal-library` |
+| chimera | `minimal-dotnet-library.yml/minimal-library on ubuntu-latest` | check `analyze-and-test` (runs these tests too) |
 | chimera | `minimal-dotnet-library.yml/minimal-library on windows-latest` | actionsCheck `Minimal library contracts (windows-latest)` |
 | chimera | `periodic-terminal.yml/terminal-contract on windows-latest` | actionsCheck `Windows owned terminal lifecycle` |
 | chimera | `release-artifacts.yml/package-windows on windows-latest` | release.windows |
@@ -165,50 +165,50 @@ and macOS jobs, by the name GitHub reports). `scripts/test_catalog.py` checks th
 | cli-utils | `yggdrasil.yml/build on jenkins` | check `build` |
 | coding-challenge-library | `tests.yml/test on ubuntu-latest` | check `test` |
 | coding-challenge-library | `tests.yml/docker on ubuntu-latest` | check `docker` |
-| dotnet-configuration | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-configuration | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-configuration | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-configuration | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-configuration | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-configuration-docs's image, which takes it (deploy.inputs) |
-| dotnet-data | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-data | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
-| dotnet-data | `run-tests.yml/integration-tests on ubuntu-latest` | check `test` |
+| dotnet-data | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-data | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
+| dotnet-data | `run-tests.yml/integration-tests on ubuntu-latest` | check `coverage` |
 | dotnet-data | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-data-docs's image, which takes it (deploy.inputs) |
-| dotnet-extensions | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-extensions | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-extensions | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-extensions | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-extensions | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-extensions-docs's image, which takes it (deploy.inputs) |
-| dotnet-jwt | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-jwt | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-jwt | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-jwt | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-jwt | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-jwt-docs's image, which takes it (deploy.inputs) |
 | dotnet-libraries | `verify-versions.yml/verify on ubuntu-latest` | check `verify` (path-filtered; its weekly run and the GitHub Packages comparison go) |
-| dotnet-logging | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-logging | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-logging | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-logging | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-logging | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-logging-docs's image, which takes it (deploy.inputs) |
-| dotnet-mediator | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-mediator | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-mediator | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-mediator | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-mediator | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-mediator-docs's image, which takes it (deploy.inputs) |
-| dotnet-messaging | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-messaging | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-messaging | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-messaging | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-messaging | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-messaging-docs's image, which takes it (deploy.inputs) |
-| dotnet-output | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-output | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-output | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-output | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-output | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-output-docs's image, which takes it (deploy.inputs) |
-| dotnet-test-util | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-test-util | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-test-util | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-test-util | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-test-util | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-test-util-docs's image, which takes it (deploy.inputs) |
 | dotnet-tools | `yggdrasil.yml/lint on jenkins` | check `lint` |
 | dotnet-tools | `yggdrasil.yml/build on jenkins` | check `build` |
-| dotnet-util | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-util | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-util | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-util | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-util | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-util-docs's image, which takes it (deploy.inputs) |
-| dotnet-validation | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-validation | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-validation | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-validation | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-validation | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-validation-docs's image, which takes it (deploy.inputs) |
-| dotnet-webapi-util | `run-tests.yml/unit-tests on ubuntu-latest` | check `test` (`ci/test.sh` runs every test category) |
-| dotnet-webapi-util | `run-tests.yml/functional-tests on ubuntu-latest` | check `test` |
+| dotnet-webapi-util | `run-tests.yml/unit-tests on ubuntu-latest` | check `coverage` (`ci/coverage.sh` runs `ci/test.sh`, then every test category) |
+| dotnet-webapi-util | `run-tests.yml/functional-tests on ubuntu-latest` | check `coverage` |
 | dotnet-webapi-util | `build-docs-and-coverage-report.yml/build on ubuntu-latest` | check `coverage` (the report); the site itself is dotnet-webapi-util-docs's image, which takes it (deploy.inputs) |
 | file-tree-generator | `yggdrasil.yml/lint on jenkins` | check `lint` |
 | file-tree-generator | `yggdrasil.yml/build on jenkins` | check `build` (the site's image) |
 | fortuna-api | `audit.yml/audit on ubuntu-latest` | check `audit` |
-| fortuna-api | `check-openapi.yml/check on ubuntu-latest` | check `check` |
+| fortuna-api | `check-openapi.yml/check on ubuntu-latest` | check `test` (runs `scripts/openapi.py --check`) |
 | fortuna-api | `native-core.yml/msrv on ubuntu-latest` | check `native-msrv` (GitHub: `msrv (rust-version)`; path-filtered) |
 | fortuna-api | `native-core.yml/build on ubuntu-latest` | check `native-build` (path-filtered) |
 | fortuna-api | `native-core.yml/build on windows-latest` | not required: path-filtered, so waited for when it runs and never required (the spec) |

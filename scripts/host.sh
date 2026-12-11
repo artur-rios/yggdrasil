@@ -5,6 +5,7 @@
 #
 #     scripts/host.sh check | install [<role> | --role <role>] | add | status
 #     scripts/host.sh agent up | down | ps | logs ci | release
+#     scripts/host.sh cache ls | clear <repository> | --all [--docker] | clear --docker
 #     scripts/host.sh backup run | list
 #     scripts/host.sh config [<app>] [<environment>]
 #     scripts/host.sh env [status | start <environment> | stop <environment> [--force]]
@@ -662,6 +663,14 @@ install_for_role() {
   title "Install"
   install_machine "$role"
   check_machine "$role"
+}
+
+# cache ls | clear ...: this checkout's cache.sh, run as ci, whose agent keeps the checks' caches (its own
+# package and toolchain caches, its engine's build cache). The admin runs this, so it is `run_as_user`.
+cache_command() {
+  [[ "${1:-}" == ls || "${1:-}" == clear ]] \
+    || die "usage: scripts/host.sh cache ls | clear <repository> | --all [--docker] | clear --docker"
+  run_as_user ci "$root/scripts/cache.sh" "$@"
 }
 
 # agent <up|down|ps|logs> <ci|release>: this checkout's agent.sh, run as the service user whose Jenkins
@@ -1533,6 +1542,7 @@ case ${1:-} in
   check) shift; check_for_role "$@" ;;
   install) shift; install_for_role "$@" ;;
   agent) shift; agent_command "$@" ;;
+  cache) shift; cache_command "$@" ;;
   backup) shift; backup_command "$@" ;;
   add) add_application ;;
   status) show_status ;;
