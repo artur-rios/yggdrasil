@@ -419,8 +419,9 @@ systems:
         detailedHealth: http://heimdall-api:9464/internal/health
         integrations: [{ system: hermes, check: Hermes }]
         host: heimdall-api
-        # check: the OpenAPI document, path-filtered (yggdrasil.yml `paths`: skipped, which passes).
-        checks: [test, docker, check]
+        # test also checks the OpenAPI document (scripts/openapi.py --check), on its own build: no `check`.
+        # docker: path-filtered to what its image build reads besides the sources (yggdrasil.yml `paths`).
+        checks: [test, docker]
         credentials: [reportgenerator-license]
         environments:
           local: {}

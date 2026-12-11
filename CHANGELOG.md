@@ -7,6 +7,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-11
+
+### Added
+
+- **Build notices on Telegram.** With the alerts' bot set on the DevOps Server (`TELEGRAM_BOT_TOKEN`), a build that
+  runs a check, deploys or releases says when it starts, and how it ended in a reply: passed, failed with the
+  reason, or stopped, with its duration and a link. A build that only reused or skipped its checks sends nothing
+  unless it fails; every failed build says so, `tag-check` included. They go to the alerts' chat, or to
+  `PIPELINE_TELEGRAM_CHAT_ID` (`off` for none). A notice Telegram does not take never fails a build. See
+  [docs/setup.md](docs/setup.md#build-notices). **Upgrading:** nothing to do for the alerts' chat; `platform.sh up`
+  on the DevOps Server turns them on.
+- **A nightly refresh of the package cache.** A push to `develop` reuses its pull request's passes and keeps
+  nothing in the cache, so it was refreshed only by `main`'s checks at a release, and pull requests started from the
+  last release's packages and compiled crates. `develop`'s job (every entry with checks) now runs once a night,
+  between 04:00 and 07:59 UTC, when `develop` moved since its last refresh: the checks whose `paths` changed since
+  then run on `develop`'s head without reusing anything, and keep what they downloaded and compiled. No deploy, no
+  sync, no start notice; a failure is told and retried the next night. See
+  [docs/setup.md](docs/setup.md#the-toolchain-cache). **Upgrading:** the trigger is a property `develop`'s build sets, so a
+  repository's refreshes start after its first build of `develop` on this release; its first refresh runs every
+  check once.
+
+### Changed
+
+- **A check waiting for a ci slot says so.** Its status was `Running in Jenkins` from the plan on, while it could
+  still be queued behind other repositories' checks for one of the four ci-check slots. It is now `Waiting for a ci
+  slot` until it has one, then `Running in Jenkins`, so a status's time from there is the check's own, and a slow
+  check can be told from a long queue.
+- **heimdall-api drops its `check`.** Its `test` now checks the committed OpenAPI document on the build it already
+  made (heimdall-api's `ci/test.sh`), as fortuna-api's does since 0.19.0. **Upgrading:** after the pin moves to this
+  release, run `python3 scripts/rules.py heimdall-api`, so its branch rules stop requiring `check`.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added
@@ -22,8 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Build with Parameters → `CLEAR_CACHE`.** Empties the repository's package cache on the ci agent before that
   build's checks run, from Jenkins, without a shell on the server.
 - **Each check is limited to the ci user's CPUs (`YGG_CHECK_CPUS`, default 6).** Checks run with `docker run
-  --cpus 6`, so Cargo, Gradle and .NET start 6 jobs instead of one per host CPU (the host has 32, and the ci user's
-  slice allows 6 for its four checks at once). The checks' scripts get `YGG_CPUS` (and pytest-xdist
+  --cpus 6`, so Cargo, Gradle and .NET start 6 jobs instead of one per host CPU (the DevOps Server has 8, and the ci
+  user's slice allows 6 for its four checks at once). The checks' scripts get `YGG_CPUS` (and pytest-xdist
   `PYTEST_XDIST_AUTO_NUM_WORKERS`) for the tools that count the host's processors; `scripts/run_tests.py` uses
   it. `0` in the ci agent's `agent.env` turns it off. Takes effect after `ygg agent up --user ci`.
 
@@ -2043,7 +2074,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/artur-rios/yggdrasil/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/artur-rios/yggdrasil/compare/v0.16.0...v0.17.0

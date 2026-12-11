@@ -1795,8 +1795,10 @@ own (`forge-*`, `github-*`) or the NuGet key, and **never on a `renovate/*` buil
 (`junit`) and `archive` are collected whatever the outcome, unless a symbolic link in the checkout leads out
 of it (the build is then unstable and collects nothing).
 
-Every check is posted from the controller as a commit status on the build's commit: `pending`, then `success`
-or `failure`, with the build's page as its address and the check's name as its context. A check skipped by
+Every check is posted from the controller as a commit status on the build's commit: `pending` (`Waiting for a
+ci slot` from the plan on, `Running in Jenkins` once it has one of the four ci-check slots), then `success` or
+`failure`, with the build's page as its address and the check's name as its context. The slots are shared by every
+build, so the time between the two pending statuses is the queue, and from `Running in Jenkins` on, the check's own. A check skipped by
 its `paths` is posted `success` with the reason. A check that already has a `success` **created by
 `forge.jenkinsUser`** for this commit is **reused** and not run again; a failure, a pending, or a success
 created by anyone else is never trusted. On GitHub those statuses are created by the App's bot login
@@ -1955,6 +1957,17 @@ ygg cache clear --all                # every repository's
 ygg cache clear --docker             # the engine's whole build cache (docker build steps' layers)
 ```
 
+**The nightly refresh.** A push to `develop` reuses what its pull request passed on the same tree, so it runs, and
+keeps, nothing: without more, the cache would only be refreshed by `main`'s checks at a release, and every pull
+request in between would start from the last release's packages and compiled crates. So `develop`'s job of every
+catalog entry with checks also runs once a night (between 04:00 and 07:59 UTC, the hour spread by the job's name),
+when `develop` moved since its last refresh: its checks run on `develop`'s head, reusing no status and no tested
+tree, and a passing one keeps what it downloaded and compiled. Only the checks whose `paths` changed since the last
+refresh run (every one the first night). The timer is a property each build of `develop` sets: a job gets it from
+its first build of `develop` after an upgrade. It posts the statuses of the checks it ran and leaves the others'; it
+deploys nothing, syncs nothing and sends no start notice. A failure fails the build, is told like any build's
+([Build notices](#build-notices)), and the next night tries again.
+
 From Jenkins, **Build with Parameters → `CLEAR_CACHE`** empties the repository's package cache before that build's
 checks run (it clears nothing when the build has no check to run).
 
@@ -1962,6 +1975,27 @@ checks run (it clears nothing when the build has no check to run).
 keeps the one it started from (removed a day later), and the next one starts empty. The cache fills again from the
 next passing check of a push to `develop` or `main`. Clear it when a cached package or compiler output is suspected
 of breaking a build, or to win back disk.
+
+### Build notices
+
+With the Telegram bot of the alerts set on the DevOps Server ([monitoring.md](monitoring.md#telegram)),
+Jenkins tells Telegram about its builds. A build that **does something** says so when it starts, at its first:
+
+- check that runs (`Checks: lint-and-test, e2e`);
+- deploy (`Deploy 1.4.0 to Production`, with `waiting for approval in Jenkins` when the environment asks for one);
+- release (a release pull request, an owner's tag, `release-resume`, `actions-release`).
+
+How it ended comes as a reply to that message: passed, passed with warnings (unstable), failed with the reason, or
+stopped (a newer push replaced it, someone aborted it, or the 4-hour timeout), with how long it took and a link to
+the build. A reply notifies like a new message; an edit would not. A build that only reused or skipped its checks
+(most pushes to `develop`), or had nothing to do, sends nothing unless it fails: **every failed build says so**, the
+daily `tag-check` included.
+
+They go to the alerts' chat (`TELEGRAM_CHAT_ID`), or to `PIPELINE_TELEGRAM_CHAT_ID` when set (`off`: no notices,
+alerts unchanged). `scripts/platform.sh up` gives the controller the chat and the token
+([casc.telegram.yaml](../platform/jenkins/controller/casc.telegram.yaml), credential `pipeline-telegram`); the
+library binds it in one place, on the controller, never on an agent. A notice that Telegram does not take is a line
+in the build's log: it never fails or stops a build.
 
 ### GitHub Actions and the skip
 
