@@ -17,6 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   [docs/setup.md](docs/setup.md#build-notices). **Upgrading:** nothing to do for the alerts' chat; `platform.sh up`
   on the DevOps Server turns them on.
 
+### Changed
+
+- **A check waiting for a ci slot says so.** Its status was `Running in Jenkins` from the plan on, while it could
+  still be queued behind other repositories' checks for one of the four ci-check slots. It is now `Waiting for a ci
+  slot` until it has one, then `Running in Jenkins`, so a status's time from there is the check's own, and a slow
+  check can be told from a long queue.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added
@@ -32,8 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Build with Parameters → `CLEAR_CACHE`.** Empties the repository's package cache on the ci agent before that
   build's checks run, from Jenkins, without a shell on the server.
 - **Each check is limited to the ci user's CPUs (`YGG_CHECK_CPUS`, default 6).** Checks run with `docker run
-  --cpus 6`, so Cargo, Gradle and .NET start 6 jobs instead of one per host CPU (the host has 32, and the ci user's
-  slice allows 6 for its four checks at once). The checks' scripts get `YGG_CPUS` (and pytest-xdist
+  --cpus 6`, so Cargo, Gradle and .NET start 6 jobs instead of one per host CPU (the DevOps Server has 8, and the ci
+  user's slice allows 6 for its four checks at once). The checks' scripts get `YGG_CPUS` (and pytest-xdist
   `PYTEST_XDIST_AUTO_NUM_WORKERS`) for the tools that count the host's processors; `scripts/run_tests.py` uses
   it. `0` in the ci agent's `agent.env` turns it off. Takes effect after `ygg agent up --user ci`.
 

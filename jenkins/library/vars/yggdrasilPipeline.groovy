@@ -957,7 +957,9 @@ List runChecks(Map ctx, Map state) {
         reportStatus(ctx.repo, state.sha, 'success', planned.name, planned.reason)
         continue
       }
-      reportStatus(ctx.repo, state.sha, 'pending', planned.name, 'Running in Jenkins')
+      // Pending from the plan on, but running only once runCheck has its slot: the four slots are shared by every
+      // build, and a check queued behind other repositories' checks is not running yet.
+      reportStatus(ctx.repo, state.sha, 'pending', planned.name, 'Waiting for a ci slot')
       branches[planned.name] = {
         if (!runCheck(ctx, state, planned)) {
           failed << planned.name
@@ -1034,6 +1036,9 @@ boolean runCheck(Map ctx, Map state, Map check) {
   String problem = null
   try {
     lock(label: CI_CHECK_SLOTS, quantity: 1) {
+      // Posted with the slot in hand and before the node, from the controller: from here the status's time is
+      // the check's own, not its wait for a slot.
+      reportStatus(ctx.repo, state.sha, 'pending', check.name, 'Running in Jenkins')
       node('ci') {
         try {
           checkoutCommit(ctx, state.sha)

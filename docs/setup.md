@@ -1795,8 +1795,10 @@ own (`forge-*`, `github-*`) or the NuGet key, and **never on a `renovate/*` buil
 (`junit`) and `archive` are collected whatever the outcome, unless a symbolic link in the checkout leads out
 of it (the build is then unstable and collects nothing).
 
-Every check is posted from the controller as a commit status on the build's commit: `pending`, then `success`
-or `failure`, with the build's page as its address and the check's name as its context. A check skipped by
+Every check is posted from the controller as a commit status on the build's commit: `pending` (`Waiting for a
+ci slot` from the plan on, `Running in Jenkins` once it has one of the four ci-check slots), then `success` or
+`failure`, with the build's page as its address and the check's name as its context. The slots are shared by every
+build, so the time between the two pending statuses is the queue, and from `Running in Jenkins` on, the check's own. A check skipped by
 its `paths` is posted `success` with the reason. A check that already has a `success` **created by
 `forge.jenkinsUser`** for this commit is **reused** and not run again; a failure, a pending, or a success
 created by anyone else is never trusted. On GitHub those statuses are created by the App's bot login
