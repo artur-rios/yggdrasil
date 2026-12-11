@@ -167,6 +167,17 @@ class LoadTests(unittest.TestCase):
             parsed("checks:\n  unit:\n    image: x\n    run: y\n    paths: []\n")
         self.assertIn("checks.unit.paths: must list at least one glob", str(caught.exception))
 
+    def test_given_time_limits_when_loaded_then_whole_minutes_up_to_four_hours_are_taken(self):
+        config = parsed("checks:\n  unit:\n    image: x\n    run: y\n    timeout: 45\n    quietTimeout: 240\n")
+        self.assertEqual((config["checks"]["unit"]["timeout"], config["checks"]["unit"]["quietTimeout"]), (45, 240))
+
+    def test_given_a_time_limit_that_is_not_whole_minutes_from_1_to_240_when_loaded_then_it_names_the_field(self):
+        for field in ("timeout", "quietTimeout"):
+            for value in ("0", "241", "-5", "1.5", "'30'", "true", "[30]"):
+                with self.subTest(field=field, value=value), self.assertRaises(pc.ConfigError) as caught:
+                    parsed(f"checks:\n  unit:\n    image: x\n    run: y\n    {field}: {value}\n")
+                self.assertIn(f"checks.unit.{field}: a whole number of minutes, from 1 to 240", str(caught.exception))
+
     def test_given_a_check_with_an_unknown_field_when_loaded_then_it_names_the_field(self):
         with self.assertRaises(pc.ConfigError) as caught:
             parsed("checks:\n  unit:\n    image: x\n    run: y\n    dockr: true\n")
@@ -897,11 +908,12 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(planned["unit"], {
             "name": "unit", "action": "run", "reason": planned["unit"]["reason"], "image": "dotnet:10",
             "run": "ci/test.sh", "docker": True, "credentials": {"NUGET_KEY": "nuget-key"},
-            "junit": "**/TestResults/*.xml", "archive": "out/**", "fingerprint": planned["unit"]["fingerprint"]})
+            "junit": "**/TestResults/*.xml", "archive": "out/**", "timeout": None, "quietTimeout": None,
+            "fingerprint": planned["unit"]["fingerprint"]})
         self.assertEqual(planned["lint"], {
             "name": "lint", "action": "run", "reason": planned["lint"]["reason"], "image": "node:22",
             "run": "npm run lint", "docker": False, "credentials": {}, "junit": None, "archive": None,
-            "fingerprint": planned["lint"]["fingerprint"]})
+            "timeout": None, "quietTimeout": None, "fingerprint": planned["lint"]["fingerprint"]})
         self.assertEqual(list(planned), ["unit", "lint"], "the file's order")
 
     def test_given_the_input_when_planned_then_it_is_not_changed(self):
@@ -970,6 +982,14 @@ class FingerprintTests(unittest.TestCase):
         # paths decide whether a check runs, not what it runs.
         checks = copy.deepcopy(CHECKS)
         checks["unit"]["paths"] = ["other/**"]
+        self.assertEqual(plan_fingerprint("unit", checks=checks), plan_fingerprint("unit"))
+
+    def test_given_time_limits_when_planned_then_the_plan_carries_them_and_the_fingerprint_is_the_same(self):
+        # A limit decides when a check is stopped, not what it runs: a pass under one limit is a pass under any.
+        checks = copy.deepcopy(CHECKS)
+        checks["unit"].update(timeout=45, quietTimeout=40)
+        planned = tested_plan({}, checks=checks)["unit"]
+        self.assertEqual((planned["timeout"], planned["quietTimeout"]), (45, 40))
         self.assertEqual(plan_fingerprint("unit", checks=checks), plan_fingerprint("unit"))
 
     def test_given_another_library_version_when_fingerprinted_then_it_differs(self):
