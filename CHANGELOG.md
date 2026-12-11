@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   still be queued behind other repositories' checks for one of the four ci-check slots. It is now `Waiting for a ci
   slot` until it has one, then `Running in Jenkins`, so a status's time from there is the check's own, and a slow
   check can be told from a long queue.
+- **heimdall-api drops its `check`.** Its `test` now checks the committed OpenAPI document on the build it already
+  made (heimdall-api's `ci/test.sh`), as fortuna-api's does since 0.19.0. **Upgrading:** after the pin moves to this
+  release, run `python3 scripts/rules.py heimdall-api`, so its branch rules stop requiring `check`.
 
 ## [0.19.0] - 2026-12-11
 
