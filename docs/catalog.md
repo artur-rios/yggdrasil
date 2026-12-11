@@ -223,6 +223,8 @@ checks:                         # name -> a command run in a container; the name
     paths: ["src/**", "tests/**"]   # run only when a changed file matches (default: always; never empty)
     junit: "**/TestResults/*.xml"   # test results Jenkins collects
     archive: "out/**"               # files kept as the build's artifacts
+    timeout: 45                     # minutes it may run in all (default: no limit of its own)
+    quietTimeout: 40                # minutes it may write nothing to the log (default 30)
 failFast: false                 # run every check to its end when one fails (default true: stop at the first)
 branchPolicy:                   # the branch policy check
   image: alpine/git
@@ -249,6 +251,14 @@ every check to its end and fails the build once all have reported, which shows e
 build at the cost of the slots the other checks keep. **Build with Parameters → `ALL_CHECKS`** does the same for
 one build. A stopped check is a failure: it is never reused, and the next build runs it.
 
+**Time limits.** A check that writes nothing to its log for 30 minutes is stopped, its container with it, and fails
+with `Timed out: no output for 30 minutes`: a hung step would otherwise keep its ci slot until the build's own four
+hours run out. **`quietTimeout`** changes the 30 for one check, for a step that is quiet longer while working (test
+runs in the background whose logs are printed at the end, say); **`timeout`** stops a check that has run that many
+minutes in all (`Timed out: ran past its 45-minute timeout`), for one that should never take long. Both are whole
+minutes from 1 to 240, count from when its command starts (not its wait for a slot), and leave its plan's fingerprint alone: a pass is
+reused whatever the limits.
+
 **List the checks cheapest first.** A build's checks ask for a slot of the ci agent in the order of the catalog
 entry's `checks` (catalog.yaml), so with `failFast` the quick ones (lint, analyze, a drift check) report first and a
 common mistake stops the build within minutes, before a long build or end-to-end run has taken a slot. The order
@@ -257,9 +267,13 @@ changes nothing else: not which checks are required, nor how they are reused.
 **CPUs.** A check may use the ci agent's `YGG_CHECK_CPUS` (6 by default, the `ci` user's whole share:
 [cli.md](cli.md#build-agents)), as `docker run --cpus`. Cargo, the JVM (so Gradle), .NET and Go size themselves
 from that; `nproc`, Python's `os.cpu_count()`, Dart and Node count the host's processors instead, so a script
-passes `$YGG_CPUS` to them where they take a number: `flutter test --concurrency=$YGG_CPUS`, Playwright's
-`--workers`, `make -j`, `pytest -n auto` (which reads `PYTEST_XDIST_AUTO_NUM_WORKERS`, set to the same).
-`YGG_CPUS` is unset when the agent sets no limit: default to the tool's own count then.
+passes `$YGG_CPUS` to them where they take a number: `flutter test --concurrency=$YGG_CPUS`, `make -j`,
+`pytest -n auto` (which reads `PYTEST_XDIST_AUTO_NUM_WORKERS`, set to the same). `YGG_CPUS` is unset when the agent
+sets no limit: default to the tool's own count then. It is a ceiling, not a share: up to four checks run at once,
+and each may use all of it, so on a busy agent they share it. A unit test runner only slows down then, but a suite
+whose workers are each a heavy process with a timeout, a browser most of all, times out: give it half (Playwright's
+`--workers=$(((YGG_CPUS + 1) / 2))`, as its own default takes half of the host's), so it still has room alone and
+does not starve when the other slots are busy.
 
 Unknown keys at any level, and values of the wrong type, are errors that name
 the field (`checks.unit.dockr: unknown field`). `image` and `run` are required wherever they appear,

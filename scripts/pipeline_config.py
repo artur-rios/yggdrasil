@@ -133,6 +133,16 @@ def _flag(where, value, errors):
         errors.append(f"{where}: true or false")
 
 
+# A check's time limits, in minutes: at least one, at most the build's own four hours.
+CHECK_MINUTES_MAX = 240
+
+
+def _minutes(where, value, errors):
+    # bool is an int in Python: `timeout: yes` is a mistake, not one minute.
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= CHECK_MINUTES_MAX:
+        errors.append(f"{where}: a whole number of minutes, from 1 to {CHECK_MINUTES_MAX}")
+
+
 def _texts(where, value, errors):
     if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
         errors.append(f"{where}: a list of non-empty strings")
@@ -191,7 +201,7 @@ def _sync_paths(where, value, errors):
 # Each section: field -> (validator, required). A section is a mapping of exactly these fields.
 CHECK = {"image": (_image, True), "run": (_text, True), "docker": (_flag, False),
          "credentials": (_credentials, False), "paths": (_globs, False), "junit": (_text, False),
-         "archive": (_text, False)}
+         "archive": (_text, False), "timeout": (_minutes, False), "quietTimeout": (_minutes, False)}
 IMAGE_RUN = {"image": (_image, True), "run": (_text, True)}
 # The release steps that may bind credentials, each from the entry's releaseCredentials alone.
 RELEASE_STEPS_WITH_CREDENTIALS = ("build", "finalize")
@@ -624,7 +634,8 @@ def plan_checks(config, entry, statuses, changed, branch, jenkins_user, deployin
         paths = check.get("paths") or []
         what = {"name": name, "image": check["image"], "run": check["run"], "docker": check.get("docker", False),
                 "credentials": {} if no_secrets else dict(check.get("credentials") or {}),
-                "junit": check.get("junit"), "archive": check.get("archive")}
+                "junit": check.get("junit"), "archive": check.get("archive"),
+                "timeout": check.get("timeout"), "quietTimeout": check.get("quietTimeout")}
         fingerprint = plan_fingerprint(what, library)
         own = state is not None and creator == jenkins_user
         same_tree = None if own or trees is None else _passed_on(trees, name, jenkins_user, fingerprint)
@@ -663,7 +674,8 @@ def plan_fingerprint(what, library=""):
     """12 hex digits of the SHA-256 of what a planned check runs with -- its name, image, run, docker,
     credentials (variable -> id), junit and archive -- and the version of the yggdrasil library that runs it
     (run-check.sh, the caches). Two plans with the same fingerprint run the same check the same way; paths
-    are left out (they decide whether a check runs, not what it runs)."""
+    are left out (they decide whether a check runs, not what it runs), and so are timeout and quietTimeout (they
+    decide when it is stopped: a pass is a pass under any limit)."""
     fields = {key: what[key] for key in ("name", "image", "run", "docker", "credentials", "junit", "archive")}
     fields["library"] = library
     text = json.dumps(fields, sort_keys=True, separators=(",", ":"))
