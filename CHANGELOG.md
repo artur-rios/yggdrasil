@@ -7,6 +7,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.2] - 2026-12-12
+
+### Added
+
+- **Moneta's code repositories are checked.** `moneta-api` (checks `check`, `docker` and `test`) and `moneta-ui`
+  (`analyze-and-test`, `api-client-drift`, `build-web` and `integration`) are `repositories` entries with the
+  release branch rules, so Jenkins checks their foundation pull requests (moneta-docs#1) and every one after.
+  Nothing of theirs deploys yet: the `moneta` system, with its environments and moneta-docs' site, comes in a
+  later change once their images exist and their variables are set. **Upgrading:** nothing to do.
+- **Moneta is deployed: the `moneta` system.** `moneta-api` (host `moneta-api`, its own PostgreSQL per
+  environment, metrics and detailed health on the private port 9464, integrations with Heimdall and Hermes) and
+  `moneta-ui` (host `moneta`) deploy to development, homologation and production, production behind the approval;
+  `moneta-docs`' site is published from its `main` at `docs.artur-rios.tech/moneta-docs`, with the `build` check
+  (IR-26 of moneta-docs' Operations & Infrastructure Document). Their `repositories` entries go: the applications
+  carry the same checks. moneta-api's file syncs its OpenAPI document into moneta-docs. The API's stack names each
+  `MONETA_*` variable rather than handing it the env file, which holds the database's superuser password.
+  **Upgrading:** give the bot accounts access to moneta-docs (`python3 scripts/migrate.py collaborators --only
+  moneta-docs`) and apply its rules (`python3 scripts/rules.py moneta-docs`), which are basic, since a site deployed
+  from `main` takes the sync's pushes; set each environment's variables for `moneta-api` and `moneta-ui`
+  (`docs/examples/docker-desktop-and-vps/env/<environment>/moneta-*.env.example`); pull and restart as in setup.md,
+  "Where Jenkins and the hosts read the catalog". At each environment's first deploy, create the API's database role
+  as the example says and deploy again, then add the environment's `postgres moneta-api-<environment>-db-1
+  postgres` item to `backup.conf`.
+
 ## [0.21.1] - 2026-12-12
 
 ### Added
@@ -2104,7 +2128,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.1...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.2...HEAD
+[0.21.2]: https://github.com/artur-rios/yggdrasil/compare/v0.21.1...v0.21.2
 [0.21.1]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/artur-rios/yggdrasil/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...v0.20.0

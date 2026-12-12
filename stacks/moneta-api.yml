@@ -1,0 +1,79 @@
+# moneta-api, in the `moneta` system of catalog.yaml: the API built from the repository's Dockerfile. The repository
+# has no Compose file of its own, so this is the service definition; stacks/moneta-api.proxy.yml adds Traefik, the
+# networks and the database.
+#
+# Every setting is a MONETA_* variable (moneta-api's README lists them), read when the container runs: never a build
+# argument. Each is named here rather than the whole env file handed over (env_file), because that file also holds
+# DB_SUPERUSER_PASSWORD, the database container's superuser, which the API must never see. The required ones stop
+# the deploy with the variable's name when they are missing; the API checks every value again as it starts.
+# docs/examples/docker-desktop-and-vps/env/<environment>/moneta-api.env.example shows what yggdrasil relies on.
+
+services:
+  api:
+    build:
+      context: ${APP_DIR:?APP_DIR is set by scripts/deploy.sh}
+    image: moneta-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      MONETA_DATA_DATABASETYPE: PostgreSql
+      MONETA_RUN_MIGRATIONS: ${MONETA_RUN_MIGRATIONS:-true}
+      # Where the image writes its logs (the volume below) and the private port it listens on: fixed by the image.
+      MONETA_LOG_PATH: /app/logs
+      MONETA_METRICS_PORT: "9464"
+      MONETA_DATA_CONNECTIONSTRING: ${MONETA_DATA_CONNECTIONSTRING:?set MONETA_DATA_CONNECTIONSTRING in the env file}
+      MONETA_SECRETS_KEY: ${MONETA_SECRETS_KEY:?set MONETA_SECRETS_KEY in the env file}
+      MONETA_SECRETS_KEY_VERSION: ${MONETA_SECRETS_KEY_VERSION:?set MONETA_SECRETS_KEY_VERSION in the env file}
+      MONETA_HEIMDALL_BASE_URL: ${MONETA_HEIMDALL_BASE_URL:?set MONETA_HEIMDALL_BASE_URL in the env file}
+      MONETA_HEIMDALL_SCOPE_ID: ${MONETA_HEIMDALL_SCOPE_ID:?set MONETA_HEIMDALL_SCOPE_ID in the env file}
+      MONETA_HEIMDALL_JWKS_URL: ${MONETA_HEIMDALL_JWKS_URL:?set MONETA_HEIMDALL_JWKS_URL in the env file}
+      MONETA_HEIMDALL_TOKEN_ISSUER: ${MONETA_HEIMDALL_TOKEN_ISSUER:?set MONETA_HEIMDALL_TOKEN_ISSUER in the env file}
+      MONETA_HEIMDALL_TOKEN_AUDIENCE: ${MONETA_HEIMDALL_TOKEN_AUDIENCE:?set MONETA_HEIMDALL_TOKEN_AUDIENCE in the env file}
+      MONETA_HEIMDALL_APPLICATION_ID: ${MONETA_HEIMDALL_APPLICATION_ID:?set MONETA_HEIMDALL_APPLICATION_ID in the env file}
+      MONETA_HEIMDALL_APPLICATION_SECRET: ${MONETA_HEIMDALL_APPLICATION_SECRET:?set MONETA_HEIMDALL_APPLICATION_SECRET in the env file}
+      MONETA_CUSTOMER_SESSION_SIGNING_KEY: ${MONETA_CUSTOMER_SESSION_SIGNING_KEY:?set MONETA_CUSTOMER_SESSION_SIGNING_KEY in the env file}
+      MONETA_HERMES_BASE_URL: ${MONETA_HERMES_BASE_URL:?set MONETA_HERMES_BASE_URL in the env file}
+      MONETA_HERMES_API_KEY: ${MONETA_HERMES_API_KEY:?set MONETA_HERMES_API_KEY in the env file}
+      MONETA_EMAIL_FROM_ADDRESS: ${MONETA_EMAIL_FROM_ADDRESS:?set MONETA_EMAIL_FROM_ADDRESS in the env file}
+      MONETA_UI_BASE_URL: ${MONETA_UI_BASE_URL:?set MONETA_UI_BASE_URL in the env file}
+      MONETA_API_PUBLIC_URL: ${MONETA_API_PUBLIC_URL:?set MONETA_API_PUBLIC_URL in the env file}
+      MONETA_CORS_ORIGINS: ${MONETA_CORS_ORIGINS:?set MONETA_CORS_ORIGINS in the env file}
+      # Optional: empty is unset, and the API's default applies (moneta-api's README).
+      MONETA_SECRETS_KEY_PREVIOUS: ${MONETA_SECRETS_KEY_PREVIOUS:-}
+      MONETA_SECRETS_KEY_PREVIOUS_VERSION: ${MONETA_SECRETS_KEY_PREVIOUS_VERSION:-}
+      MONETA_HEIMDALL_CALLER_KEY: ${MONETA_HEIMDALL_CALLER_KEY:-}
+      MONETA_CUSTOMER_SESSION_SIGNING_KEY_PREVIOUS: ${MONETA_CUSTOMER_SESSION_SIGNING_KEY_PREVIOUS:-}
+      MONETA_CUSTOMER_LINK_MINUTES: ${MONETA_CUSTOMER_LINK_MINUTES:-}
+      MONETA_CUSTOMER_SESSION_IDLE_MINUTES: ${MONETA_CUSTOMER_SESSION_IDLE_MINUTES:-}
+      MONETA_SCHEDULER_ENABLED: ${MONETA_SCHEDULER_ENABLED:-}
+      MONETA_SCHEDULER_INTERVAL_SECONDS: ${MONETA_SCHEDULER_INTERVAL_SECONDS:-}
+      MONETA_PIX_CHARGE_DAYS_AHEAD: ${MONETA_PIX_CHARGE_DAYS_AHEAD:-}
+      MONETA_YEARLY_RENEWAL_REMINDER_DAYS: ${MONETA_YEARLY_RENEWAL_REMINDER_DAYS:-}
+      MONETA_WEBHOOK_TIMEOUT_SECONDS: ${MONETA_WEBHOOK_TIMEOUT_SECONDS:-}
+      MONETA_WEBHOOK_RETRY_HOURS: ${MONETA_WEBHOOK_RETRY_HOURS:-}
+      MONETA_IDEMPOTENCY_RETENTION_HOURS: ${MONETA_IDEMPOTENCY_RETENTION_HOURS:-}
+      MONETA_HTTP_TIMEOUT_SECONDS: ${MONETA_HTTP_TIMEOUT_SECONDS:-}
+      MONETA_HTTP_MAX_RESPONSE_BYTES: ${MONETA_HTTP_MAX_RESPONSE_BYTES:-}
+      MONETA_RATE_LIMIT_ADDRESS_PERMIT_LIMIT: ${MONETA_RATE_LIMIT_ADDRESS_PERMIT_LIMIT:-}
+      MONETA_RATE_LIMIT_ADDRESS_WINDOW_SECONDS: ${MONETA_RATE_LIMIT_ADDRESS_WINDOW_SECONDS:-}
+      MONETA_RATE_LIMIT_TARGET_PERMIT_LIMIT: ${MONETA_RATE_LIMIT_TARGET_PERMIT_LIMIT:-}
+      MONETA_RATE_LIMIT_TARGET_WINDOW_SECONDS: ${MONETA_RATE_LIMIT_TARGET_WINDOW_SECONDS:-}
+      MONETA_LOG_RETENTION_DAYS: ${MONETA_LOG_RETENTION_DAYS:-}
+      MONETA_TRUSTED_PROXIES: ${MONETA_TRUSTED_PROXIES:-}
+    # The image runs as its non-root user and writes only its log files, under /app/logs, kept in a volume of their
+    # own so a new container keeps the old one's.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp
+    volumes:
+      - logs:/app/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+volumes:
+  logs:
