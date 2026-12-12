@@ -1,0 +1,104 @@
+# moneta-api in proxy environments: an overlay on top of stacks/moneta-api.yml, applied by
+# scripts/deploy.sh. It says how the API is reached: no host port (Traefik is the only way in), the
+# edge and telemetry networks, and the router. And it adds the API's database (below, "The database").
+#
+# Several environments can run on one host, so everything shared between their containers is named
+# after the environment, from YGG_ENVIRONMENT (exported by deploy.sh; a docker compose run without it
+# stops, saying so):
+#   network alias   moneta-api.<environment>, e.g. moneta-api.production, on edge and telemetry
+#   Traefik         router and service moneta-api-<environment>
+# The labels are a list, not a mapping, because Compose substitutes variables in values only.
+#
+# One router: PUBLIC_HOST, the API's own host name. Everything the API serves is reached there: the
+# App API (/api/v1/) for the sellers' apps, the UI API (/api/) for moneta-ui, which calls it across
+# origins (MONETA_CORS_ORIGINS names moneta-ui's host), and the payment companies' notifications
+# (/webhooks/). Unlike fortuna-api there is no same-origin router under the UI's host: moneta-ui's
+# MONETA_API_URL is this host, and its Content Security Policy allows connections to it alone.
+#
+# /metrics and /internal/health are on port 9464, which is on neither the router nor the host:
+# Prometheus and the status API reach it over the telemetry network as moneta-api.<environment>:9464.
+#
+# moneta-api reaches heimdall-api and hermes-api over the edge network, at their environment's aliases
+# (MONETA_HEIMDALL_BASE_URL=http://heimdall-api.<environment>:8080/,
+# MONETA_HERMES_BASE_URL=http://hermes-api.<environment>:8080/), never through a public host and
+# Traefik, as fortuna-api does (stacks/fortuna-api.proxy.yml).
+#
+# The database: PostgreSQL in its own container, `db`, as heimdall-api's and fortuna-api's
+# (stacks/heimdall-api.proxy.yml says why each line is there): the volume moneta-api-<environment>_db,
+# Host=db in MONETA_DATA_CONNECTIONSTRING, and DB_SUPERUSER_PASSWORD. The image's entrypoint applies
+# the migrations before the API starts (MONETA_RUN_MIGRATIONS, true by default). backup.sh dumps it
+# every night once its item is in backup.conf (`postgres moneta-api-<environment>-db-1 postgres`,
+# docs/hosts.md), and moneta-api's docs/operations/backup-and-restore.md is its restore.
+
+services:
+  api:
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      default: {}
+      edge:
+        aliases: ["moneta-api.${YGG_ENVIRONMENT:?YGG_ENVIRONMENT is set by scripts/deploy.sh}"]
+      telemetry:
+        aliases: ["moneta-api.${YGG_ENVIRONMENT:?YGG_ENVIRONMENT is set by scripts/deploy.sh}"]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=edge
+      - traefik.http.routers.moneta-api-${YGG_ENVIRONMENT}.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST in the env file}`)
+      - traefik.http.routers.moneta-api-${YGG_ENVIRONMENT}.entrypoints=websecure
+      - traefik.http.routers.moneta-api-${YGG_ENVIRONMENT}.middlewares=secure-headers@file
+      - traefik.http.routers.moneta-api-${YGG_ENVIRONMENT}.service=moneta-api-${YGG_ENVIRONMENT}
+      - traefik.http.services.moneta-api-${YGG_ENVIRONMENT}.loadbalancer.server.port=8080
+
+  db:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    # The image keeps its data in /var/lib/postgresql/<major>/docker: the volume is the parent, so the data of a new
+    # major version sits next to the old one's. Guarded: on a volume that holds an older version's data and not this
+    # one's, the image would initialise an empty database next to it, and the application would start on that. It
+    # refuses instead, until scripts/postgres-upgrade.sh moved the data (docs/hosts.md, "Upgrading PostgreSQL"), which
+    # marks the new version's directory when it finished.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        older=""
+        for version in /var/lib/postgresql/*/docker/PG_VERSION; do
+          if [ -f "$$version" ] && [ "$$version" != "$$PGDATA/PG_VERSION" ]; then older="$$older $$version"; fi
+        done
+        if [ -n "$$older" ] && [ ! -f "$$PGDATA/PG_VERSION" ]; then
+          echo "db: this volume holds an older PostgreSQL's data ($$older) and none of this version's: move it with yggdrasil's scripts/postgres-upgrade.sh upgrade" >&2
+          exit 1
+        fi
+        if [ -n "$$older" ] && ! ls "$${PGDATA%/*}"/upgraded-from-* > /dev/null 2>&1; then
+          echo "db: this version's data comes from an upgrade that did not finish: run yggdrasil's scripts/postgres-upgrade.sh upgrade --retry" >&2
+          exit 1
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - db-guard
+    command: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in the env file}
+    volumes:
+      - db:/var/lib/postgresql
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username", "postgres", "--host", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+volumes:
+  db:
+
+networks:
+  edge:
+    external: true
+  telemetry:
+    external: true
