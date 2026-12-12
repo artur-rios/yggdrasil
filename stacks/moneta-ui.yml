@@ -1,0 +1,27 @@
+# moneta-ui, in the `moneta` system of catalog.yaml: the Flutter web build served by unprivileged nginx (the
+# repository's Dockerfile). The repository has no Compose file of its own, so this is the service definition;
+# stacks/moneta-ui.proxy.yml adds Traefik.
+#
+# MONETA_API_URL is compiled into the JavaScript bundle and into the image's Content Security Policy
+# (connect-src), so it differs per environment and is public: never put a secret in it. That is also why the
+# image is built for each environment rather than once: the same commit, a different bundle, tagged
+# <environment>-<version> by scripts/deploy.sh. The Dockerfile refuses a value that is not an origin.
+
+services:
+  ui:
+    build:
+      context: ${APP_DIR:?APP_DIR is set by scripts/deploy.sh}
+      args:
+        MONETA_API_URL: ${MONETA_API_URL:?set MONETA_API_URL in the env file, moneta-api's origin in this environment}
+    image: moneta-ui:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"

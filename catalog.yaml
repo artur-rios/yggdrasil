@@ -198,16 +198,6 @@ repositories:
   - id: dotnet-libraries # the libraries' index; its site is the application dotnet-libraries-docs
     checks: [verify]
     rules: basic
-  # Moneta's code, checked from its foundation on (moneta-docs#1): the API and the web app. Checks only until the
-  # `moneta` system deploys them (IR-26 of moneta-docs' Operations & Infrastructure Document); then they become its
-  # applications, with moneta-docs' site beside them.
-  - id: moneta-api
-    checks: [check, docker, test]
-    credentials: [reportgenerator-license]
-    rules: release
-  - id: moneta-ui
-    checks: [analyze-and-test, api-client-drift, build-web, integration]
-    rules: release
   # Mosaic's code, checked from its foundation on: the sync server and the app's workspace (the app, its web
   # build and the CLI). Checks only until the `mosaic` system deploys them (IR-22 of mosaic-docs'
   # Operations & Infrastructure Document); then they become its applications. mosaic-ui's `drives` check
@@ -926,6 +916,48 @@ systems:
         checks: [test] # test.yml's job: tests, lint, bench, Prettier (basic rules: not required)
         environments:
           production: { trigger: branch, branches: master }
+
+  # Moneta, billing for the owner's apps (IR-26 of moneta-docs' Operations & Infrastructure Document). No icon:
+  # the console's list has none for payments yet.
+  - id: moneta
+    name: Moneta
+    description: Billing and payments
+    applications:
+      - id: moneta-api
+        name: Moneta API
+        kind: api
+        health: http://moneta-api:8080/healthcheck
+        metrics: moneta-api:9464
+        detailedHealth: http://moneta-api:9464/internal/health
+        integrations: [{ system: heimdall, check: Heimdall }, { system: hermes, check: Hermes }]
+        host: moneta-api
+        # check: format, analyzers and the OpenAPI document; test: the suites with the coverage gate.
+        checks: [check, docker, test]
+        credentials: [reportgenerator-license]
+        environments:
+          development: {}
+          homologation: {}
+          production: { approval: true }
+      - id: moneta-ui
+        name: Moneta web
+        kind: web
+        health: http://moneta-ui:8080/healthz
+        host: moneta
+        checks: [analyze-and-test, api-client-drift, build-web, integration]
+        environments:
+          development: {}
+          homologation: {}
+          production: { approval: true }
+      - id: moneta-docs
+        name: Moneta docs
+        kind: web
+        health: http://moneta-docs:8080/healthz
+        domain: artur-rios.tech
+        host: docs
+        path: /moneta-docs
+        checks: [build]
+        environments:
+          production: { trigger: branch, branches: main }
 
   # yggdrasil itself, so the console also answers "is the platform up?". Not deployed by Jenkins:
   # scripts/platform.sh runs these.
