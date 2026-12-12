@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Moneta's code repositories are checked.** `moneta-api` (checks `check`, `docker` and `test`) and `moneta-ui`
+  (`analyze-and-test`, `api-client-drift`, `build-web` and `integration`) are `repositories` entries with the
+  release branch rules, so Jenkins checks their foundation pull requests (moneta-docs#1) and every one after.
+  Nothing of theirs deploys yet: the `moneta` system, with its environments and moneta-docs' site, comes in a
+  later change once their images exist and their variables are set. **Upgrading:** nothing to do.
+
 ## [0.21.1] - 2026-12-12
 
 ### Added
