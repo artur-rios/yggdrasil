@@ -1508,8 +1508,13 @@ class CiCapacityLibraryTests(unittest.TestCase):
         libraries = [entry["id"] for entry in catalog["repositories"]
                      if entry["id"].startswith("dotnet-") and entry.get("release") == "owner-tag"]
         self.assertTrue(libraries)
+        # No code yet, so no docs site to deploy: take each off this set with the change that adds its site.
+        without_site = {"dotnet-billing", "dotnet-billing-moneta", "dotnet-billing-paddle", "dotnet-billing-polar",
+                        "dotnet-billing-stripe", "dotnet-billing-testing"}
+        self.assertLessEqual(without_site, set(libraries))
         for library_id in libraries:
-            self.assertIn(f"{library_id}-docs", left)
+            with self.subTest(library=library_id):
+                self.assertEqual(f"{library_id}-docs" in left, library_id not in without_site)
         for _, app in catalog_module.applications(catalog, deployable=True):
             if app["id"] in left:
                 self.assertFalse(app.get("checks"), app["id"])

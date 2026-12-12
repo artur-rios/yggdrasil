@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-12
+
+### Added
+
+- **The `dotnet-billing` libraries are in the catalog.** `dotnet-billing`, `dotnet-billing-moneta`,
+  `dotnet-billing-paddle`, `dotnet-billing-polar`, `dotnet-billing-stripe` and `dotnet-billing-testing` are
+  `repositories` entries like the other .NET libraries': the release branch rules, the `coverage` check and the
+  owner's bare version tags. They have no code yet, so each one's checks start with the pull request that adds its
+  `yggdrasil.yml`, and its documentation site joins the `dotnet-libraries` system once there is one to deploy.
+  **Upgrading:** nothing to do.
+
 ## [0.21.0] - 2026-12-11
 
 ### Added
@@ -2093,7 +2104,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/artur-rios/yggdrasil/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...v0.19.0
