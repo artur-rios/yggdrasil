@@ -1218,7 +1218,7 @@ each machine as sensitive as the other's `/etc/yggdrasil`: the files arrive `ygg
 writes them, and `rsync -a` keeps), and the key that writes them can do nothing else (`rrsync`, below). Keep the key's own copy in your password manager as well
 ([variables.md](variables.md#backup-and-recovery)).
 
-An API whose stack runs its own PostgreSQL, as heimdall-api's and fortuna-api's do (`stacks/*-api.proxy.yml`,
+An API whose stack runs its own PostgreSQL, as heimdall-api's, fortuna-api's and moneta-api's do (`stacks/*-api.proxy.yml`,
 the `db` service), has one such item per environment: `postgres heimdall-api-production-db-1 postgres`. Not
 `volume heimdall-api-production_db`: the files of a database that runs are no backup. An on-demand
 environment's database container is stopped when its environment is: `backup.sh` starts it for the dump,
@@ -1485,9 +1485,10 @@ downtime: the applications are off while you move their data.
 
 ## 10. Upgrading PostgreSQL
 
-Each environment of heimdall-api and fortuna-api has its own PostgreSQL, the `db` service of
-[`stacks/heimdall-api.proxy.yml`](../stacks/heimdall-api.proxy.yml) and
-[`stacks/fortuna-api.proxy.yml`](../stacks/fortuna-api.proxy.yml), with its data in the volume
+Each environment of heimdall-api, fortuna-api and moneta-api has its own PostgreSQL, the `db` service of
+[`stacks/heimdall-api.proxy.yml`](../stacks/heimdall-api.proxy.yml),
+[`stacks/fortuna-api.proxy.yml`](../stacks/fortuna-api.proxy.yml) and
+[`stacks/moneta-api.proxy.yml`](../stacks/moneta-api.proxy.yml), with its data in the volume
 `<application>-<environment>_db`. A new minor version (`19.0` to `19.1`) is only a new image: the next deploy runs it
 on the same data. A new **major** version cannot start on the old one's data: it is moved, environment by
 environment, by [`scripts/postgres-upgrade.sh`](../scripts/postgres-upgrade.sh), which names the two images it moves
@@ -1506,7 +1507,7 @@ the admin included, git refuses it as someone else's repository ("dubious owners
 exception, switch to `ygg` (`sudo -iu ygg`).
 
 **2. Upgrade each environment**, as `ygg`, one at a time, production last: development, homologation, then
-production, each for `heimdall-api` and `fortuna-api`. For one:
+production, each for `heimdall-api`, `fortuna-api` and `moneta-api`. For one:
 
 ```bash
 /opt/yggdrasil/scripts/postgres-upgrade.sh upgrade heimdall-api production

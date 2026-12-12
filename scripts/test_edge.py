@@ -18,8 +18,8 @@ TECHCRAFTSMEN_DEV = ROOT / "platform" / "traefik" / "dynamic" / "techcraftsmen-d
 HEIMDALL_API_DOCS = ROOT / "platform" / "traefik" / "dynamic" / "heimdall-api-docs.yml"
 PLATFORM = ROOT / "platform" / "compose.yml"
 EXAMPLES = ROOT / "docs" / "examples" / "docker-desktop-and-vps" / "env"
-UI_STACKS = ("heimdall-ui.proxy.yml", "fortuna-ui.proxy.yml")
-API_STACKS = ("heimdall-api.proxy.yml", "fortuna-api.proxy.yml")
+UI_STACKS = ("heimdall-ui.proxy.yml", "fortuna-ui.proxy.yml", "moneta-ui.proxy.yml")
+API_STACKS = ("heimdall-api.proxy.yml", "fortuna-api.proxy.yml", "moneta-api.proxy.yml")
 INTERNAL_STACK = "hermes-api.proxy.yml"  # no public route, so no routers and no labels
 # The sites whose contact form posts to /api/contact: their stacks hand them their variables and limit that route.
 CONTACT_SITES = ("personal-page", "tech-craftsmen-company-page")
