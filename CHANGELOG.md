@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`dotnet-billing-moneta` is in the catalog.** A `repositories` entry like the other .NET libraries': the release
+  branch rules, the `coverage` check and the owner's bare version tags. It has no code yet, so its checks start
+  with the pull request that adds its `yggdrasil.yml`, and its documentation site joins the `dotnet-libraries`
+  system once there is one to deploy. **Upgrading:** nothing to do.
+
 ## [0.21.0] - 2026-12-11
 
 ### Added
