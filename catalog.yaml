@@ -198,6 +198,16 @@ repositories:
   - id: dotnet-libraries # the libraries' index; its site is the application dotnet-libraries-docs
     checks: [verify]
     rules: basic
+  # Moneta's code, checked from its foundation on (moneta-docs#1): the API and the web app. Checks only until the
+  # `moneta` system deploys them (IR-26 of moneta-docs' Operations & Infrastructure Document); then they become its
+  # applications, with moneta-docs' site beside them.
+  - id: moneta-api
+    checks: [check, docker, test]
+    credentials: [reportgenerator-license]
+    rules: release
+  - id: moneta-ui
+    checks: [analyze-and-test, api-client-drift, build-web, integration]
+    rules: release
   # Mosaic's code, checked from its foundation on: the sync server and the app's workspace (the app, its web
   # build and the CLI). Checks only until the `mosaic` system deploys them (IR-22 of mosaic-docs'
   # Operations & Infrastructure Document); then they become its applications. mosaic-ui's `drives` check
