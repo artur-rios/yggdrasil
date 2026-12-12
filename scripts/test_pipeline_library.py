@@ -1508,8 +1508,9 @@ class CiCapacityLibraryTests(unittest.TestCase):
         libraries = [entry["id"] for entry in catalog["repositories"]
                      if entry["id"].startswith("dotnet-") and entry.get("release") == "owner-tag"]
         self.assertTrue(libraries)
-        # No code yet, so no docs site to deploy: take it off this set with the change that adds its site.
-        without_site = {"dotnet-billing-moneta"}
+        # No code yet, so no docs site to deploy: take each off this set with the change that adds its site.
+        without_site = {"dotnet-billing", "dotnet-billing-moneta", "dotnet-billing-paddle", "dotnet-billing-polar",
+                        "dotnet-billing-stripe", "dotnet-billing-testing"}
         self.assertLessEqual(without_site, set(libraries))
         for library_id in libraries:
             with self.subTest(library=library_id):

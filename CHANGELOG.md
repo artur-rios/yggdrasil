@@ -9,10 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **`dotnet-billing-moneta` is in the catalog.** A `repositories` entry like the other .NET libraries': the release
-  branch rules, the `coverage` check and the owner's bare version tags. It has no code yet, so its checks start
-  with the pull request that adds its `yggdrasil.yml`, and its documentation site joins the `dotnet-libraries`
-  system once there is one to deploy. **Upgrading:** nothing to do.
+- **The `dotnet-billing` libraries are in the catalog.** `dotnet-billing`, `dotnet-billing-moneta`,
+  `dotnet-billing-paddle`, `dotnet-billing-polar`, `dotnet-billing-stripe` and `dotnet-billing-testing` are
+  `repositories` entries like the other .NET libraries': the release branch rules, the `coverage` check and the
+  owner's bare version tags. They have no code yet, so each one's checks start with the pull request that adds its
+  `yggdrasil.yml`, and its documentation site joins the `dotnet-libraries` system once there is one to deploy.
+  **Upgrading:** nothing to do.
 
 ## [0.21.0] - 2026-12-11
 

@@ -69,7 +69,39 @@ repositories:
   # The .NET libraries: coverage (format, build, every test with coverage) on every pull request; the owner's
   # bare version tag (1.2.3) on main packs and pushes to nuget.org from the release agent (nuget-api-key, which
   # no check and no catalog entry ever names). Each one's docs site is the application <library>-docs, below.
-  - id: dotnet-billing-moneta # no code yet: its docs site joins the applications below once it has one
+  # The six dotnet-billing repositories have no code yet: each one's docs site joins the applications below once
+  # it has one.
+  - id: dotnet-billing
+    release: owner-tag
+    tags: "[0-9]*"
+    checks: [coverage]
+    credentials: [reportgenerator-license]
+    rules: release
+  - id: dotnet-billing-moneta
+    release: owner-tag
+    tags: "[0-9]*"
+    checks: [coverage]
+    credentials: [reportgenerator-license]
+    rules: release
+  - id: dotnet-billing-paddle
+    release: owner-tag
+    tags: "[0-9]*"
+    checks: [coverage]
+    credentials: [reportgenerator-license]
+    rules: release
+  - id: dotnet-billing-polar
+    release: owner-tag
+    tags: "[0-9]*"
+    checks: [coverage]
+    credentials: [reportgenerator-license]
+    rules: release
+  - id: dotnet-billing-stripe
+    release: owner-tag
+    tags: "[0-9]*"
+    checks: [coverage]
+    credentials: [reportgenerator-license]
+    rules: release
+  - id: dotnet-billing-testing
     release: owner-tag
     tags: "[0-9]*"
     checks: [coverage]
