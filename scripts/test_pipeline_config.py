@@ -1442,7 +1442,8 @@ class SharedFileJudgementTests(unittest.TestCase):
         value = cat.load()
         # The .NET libraries: the entries the library template is for (coverage, which also runs ci/test.sh).
         libraries = {entry["id"] for entry in cat.repositories(value) if entry["checks"] == ["coverage"]}
-        self.assertEqual(len(libraries), 12)
+        self.assertEqual(len(libraries), 13)
+        # One docs site each, but dotnet-billing-moneta's: it has no code yet, so no site to deploy.
         docs = [app["id"] for _, app in cat.applications(value, deployable=True) if app.get("repository") in libraries]
         self.assertEqual(len(docs), 12)
         template = pathlib.Path(__file__).resolve().parent.parent / "templates" / "library"
