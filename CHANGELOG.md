@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-12
+
 ### Added
 
 - **The `dotnet-billing` libraries are in the catalog.** `dotnet-billing`, `dotnet-billing-moneta`,
@@ -2102,7 +2104,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/artur-rios/yggdrasil/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/artur-rios/yggdrasil/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/artur-rios/yggdrasil/compare/v0.18.0...v0.19.0
