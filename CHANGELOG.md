@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **moneta-api reads its visitors behind Cloudflare, and no longer needs a sender address.** Its stack passes the
+  new optional `MONETA_CLOUDFLARE_PROXIED` through, so the API's own rate limits count the visitor Cloudflare reports
+  rather than an edge address, and no longer requires `MONETA_EMAIL_FROM_ADDRESS`: Hermes sends from its client's
+  sender, and moneta-api stopped reading it. **Upgrading:** where the machine is behind Cloudflare's proxy
+  (`CLOUDFLARE_PROXIED=true`), `ygg vars set moneta-api@<environment> MONETA_CLOUDFLARE_PROXIED=true` in each
+  environment, then deploy. `MONETA_EMAIL_FROM_ADDRESS` may be unset; a moneta-api older than its `develop` of
+  2026-12-13 still requires it.
+
+### Fixed
+
+- **0.21.2's upgrade note for Moneta's repositories was wrong.** It said "Upgrading: nothing to do" for
+  `moneta-api` and `moneta-ui`, but Jenkins could neither see nor report on them until the bots were their
+  collaborators and their branches were protected. **Upgrading:** for a repository added to the catalog, run
+  `python3 scripts/migrate.py collaborators --only <repository>` and `python3 scripts/rules.py <repository>`, then
+  **Scan Repository Now** on its Jenkins job; for `moneta-api`, `moneta-ui` and `moneta-docs` this is already done.
+
 ## [0.21.3] - 2026-12-13
 
 ### Fixed
