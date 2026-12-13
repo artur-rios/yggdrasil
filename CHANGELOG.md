@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.4] - 2026-12-13
+
 ### Changed
 
 - **moneta-api reads its visitors behind Cloudflare, and no longer needs a sender address.** Its stack passes the
@@ -2162,7 +2164,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.3...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.4...HEAD
+[0.21.4]: https://github.com/artur-rios/yggdrasil/compare/v0.21.3...v0.21.4
 [0.21.3]: https://github.com/artur-rios/yggdrasil/compare/v0.21.2...v0.21.3
 [0.21.2]: https://github.com/artur-rios/yggdrasil/compare/v0.21.1...v0.21.2
 [0.21.1]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...v0.21.1
