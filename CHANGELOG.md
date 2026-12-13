@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **The console reads Moneta's Heimdall and Hermes lines.** moneta-api's integrations named the checks `Heimdall`
+  and `Hermes`, but its detailed health report names them `heimdall` and `hermes`, and the status API matches
+  the name exactly: both lines would have stayed unknown. **Upgrading:** pull and restart as in setup.md, "Where
+  Jenkins and the hosts read the catalog".
 - **`migrate.py collaborators` no longer asks for a `claude` account.** The catalog has had no
   `forge.developers` since the AI development user moved to the owner's token, and the `claude` account was
   made inactive, yet the command still granted it write on every repository: each run ended with one

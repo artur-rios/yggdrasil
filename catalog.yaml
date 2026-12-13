@@ -929,7 +929,8 @@ systems:
         health: http://moneta-api:8080/healthcheck
         metrics: moneta-api:9464
         detailedHealth: http://moneta-api:9464/internal/health
-        integrations: [{ system: heimdall, check: Heimdall }, { system: hermes, check: Hermes }]
+        # moneta-api names its detailed health entries in lowercase (heimdall, hermes); the match is exact.
+        integrations: [{ system: heimdall, check: heimdall }, { system: hermes, check: hermes }]
         host: moneta-api
         # check: format, analyzers and the OpenAPI document; test: the suites with the coverage gate.
         checks: [check, docker, test]
