@@ -321,7 +321,8 @@ heimdall-api's own sign-in limit, and the address in its request log, are separa
 Traefik sends on, which ends in the connection's address. Behind Cloudflare it takes
 `HEIMDALL_CLOUDFLARE_PROXIED=true` in each environment's variables to read the entry before that one, the
 visitor (`ygg vars set heimdall-api@<environment> HEIMDALL_CLOUDFLARE_PROXIED=true`, then a deploy). Without it
-the API counts a Cloudflare address. Traefik discards what a client sends from outside Cloudflare's ranges, so
+the API counts a Cloudflare address. moneta-api's own limits work the same way, with
+`MONETA_CLOUDFLARE_PROXIED=true`. Traefik discards what a client sends from outside Cloudflare's ranges, so
 a client reaching the machine directly is one entry, and is counted as itself either way.
 
 The trust check needs the TCP source address of the connection, which the engine's network mode
