@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.3] - 2026-12-13
+
+### Fixed
+
+- **The console reads Moneta's Heimdall and Hermes lines.** moneta-api's integrations named the checks `Heimdall`
+  and `Hermes`, but its detailed health report names them `heimdall` and `hermes`, and the status API matches
+  the name exactly: both lines would have stayed unknown. **Upgrading:** pull and restart as in setup.md, "Where
+  Jenkins and the hosts read the catalog".
+- **`migrate.py collaborators` no longer asks for a `claude` account.** The catalog has had no
+  `forge.developers` since the AI development user moved to the owner's token, and the `claude` account was
+  made inactive, yet the command still granted it write on every repository: each run ended with one
+  `500 collaborator's account is inactive` failure per repository, after the real bots were granted. The bots are
+  now `forge.jenkinsUser`, `jenkins-ci` and `renovate`, and `verify` checks only those. setup.md (9.7) and
+  cutover.md no longer ask for the account. **Upgrading:** nothing to do; a `claude` collaborator already on a
+  repository is left as it is (remove it by hand in **Settings → Collaborators** if you want it gone).
+
 ## [0.21.2] - 2026-12-12
 
 ### Added
@@ -2128,7 +2144,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.2...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.3...HEAD
+[0.21.3]: https://github.com/artur-rios/yggdrasil/compare/v0.21.2...v0.21.3
 [0.21.2]: https://github.com/artur-rios/yggdrasil/compare/v0.21.1...v0.21.2
 [0.21.1]: https://github.com/artur-rios/yggdrasil/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/artur-rios/yggdrasil/compare/v0.20.0...v0.21.0
