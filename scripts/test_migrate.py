@@ -1505,7 +1505,7 @@ class MirrorsTests(unittest.TestCase):
         self.assertIn("--allow-prune", run.err)
 
 
-COLLABORATOR_USERS = ("jenkins", "jenkins-ci", "renovate", "claude")
+COLLABORATOR_USERS = ("jenkins", "jenkins-ci", "renovate")
 
 
 class CollaboratorsTests(unittest.TestCase):
@@ -1523,12 +1523,11 @@ class CollaboratorsTests(unittest.TestCase):
         self.assertEqual(run.code, 0, run.err)
         for repo in ("shop-api", "toolkit"):
             self.assertEqual({user: run.forgejo.collaborators[(repo, user)] for user in COLLABORATOR_USERS},
-                             {"jenkins": "write", "jenkins-ci": "read", "renovate": "write", "claude": "write"})
+                             {"jenkins": "write", "jenkins-ci": "read", "renovate": "write"})
         self.assertEqual([c for c in run.forgejo.writes() if c[1].startswith(f"/repos/{OWNER}/toolkit/")], [
             ("PUT", f"/repos/{OWNER}/toolkit/collaborators/jenkins", {"permission": "write"}),
             ("PUT", f"/repos/{OWNER}/toolkit/collaborators/jenkins-ci", {"permission": "read"}),
-            ("PUT", f"/repos/{OWNER}/toolkit/collaborators/renovate", {"permission": "write"}),
-            ("PUT", f"/repos/{OWNER}/toolkit/collaborators/claude", {"permission": "write"})])
+            ("PUT", f"/repos/{OWNER}/toolkit/collaborators/renovate", {"permission": "write"})])
         self.assertIn("toolkit: jenkins-ci: read granted", run.lines)
         self.assertEqual(run.gh.calls, [])
 
@@ -1554,23 +1553,23 @@ class CollaboratorsTests(unittest.TestCase):
 
     def test_given_a_missing_bot_user_when_collaborators_run_then_it_is_named_and_the_run_exits_1(self):
         forgejo = FakeForgejo(existing={n: forgejo_repository(n) for n in ("shop-api", "toolkit")},
-                              users={"jenkins", "jenkins-ci", "claude"})
+                              users={"jenkins", "jenkins-ci"})
         run = self.run_collaborators(forgejo=forgejo)
         self.assertEqual(run.code, 1)
         # Named once, however many repositories there are, and the others are still granted.
         self.assertEqual(run.err.count("renovate"), 1, run.err)
         self.assertIn("renovate: not on Forgejo: create it first (docs/setup.md 9.7)", run.err)
         self.assertFalse([c for c in forgejo.calls if "collaborators/renovate" in c[1]])
-        self.assertEqual(forgejo.collaborators[("toolkit", "claude")], "write")
+        self.assertEqual(forgejo.collaborators[("toolkit", "jenkins")], "write")
         self.assertEqual(forgejo.collaborators[("shop-api", "jenkins-ci")], "read")
 
     def test_given_a_user_lookup_that_fails_when_collaborators_run_then_that_user_is_skipped_and_named_once(self):
         forgejo = FakeForgejo(existing={n: forgejo_repository(n) for n in ("shop-api", "toolkit")},
-                              user_fail={"claude": 500})
+                              user_fail={"jenkins-ci": 500})
         run = self.run_collaborators(forgejo=forgejo)
         self.assertEqual(run.code, 1)
-        self.assertEqual(run.err.count("claude: could not look for the user"), 1, run.err)
-        self.assertNotIn(("toolkit", "claude"), forgejo.collaborators)
+        self.assertEqual(run.err.count("jenkins-ci: could not look for the user"), 1, run.err)
+        self.assertNotIn(("toolkit", "jenkins-ci"), forgejo.collaborators)
         self.assertEqual(forgejo.collaborators[("toolkit", "renovate")], "write")
 
     def test_given_a_collaborator_with_the_right_permission_when_collaborators_run_then_it_is_left_unchanged(self):
@@ -1578,7 +1577,7 @@ class CollaboratorsTests(unittest.TestCase):
                               collaborators={("toolkit", "jenkins"): "write", ("toolkit", "jenkins-ci"): "read"})
         run = self.run_collaborators(["collaborators", "--only", "toolkit"], forgejo=forgejo)
         self.assertEqual(run.code, 0, run.err)
-        self.assertEqual([c[1].rsplit("/", 1)[1] for c in forgejo.writes()], ["renovate", "claude"])
+        self.assertEqual([c[1].rsplit("/", 1)[1] for c in forgejo.writes()], ["renovate"])
         self.assertIn("toolkit: jenkins: already write", run.lines)
 
     def test_given_a_public_repository_when_collaborators_run_then_jenkins_ci_is_added_though_it_reads_for_anyone(self):
@@ -1622,7 +1621,7 @@ class CollaboratorsTests(unittest.TestCase):
         run = self.run_collaborators(forgejo=forgejo)
         self.assertEqual(run.code, 1)
         self.assertIn("shop-api: not on Forgejo: run import first", run.err)
-        self.assertEqual(forgejo.collaborators[("toolkit", "claude")], "write")
+        self.assertEqual(forgejo.collaborators[("toolkit", "renovate")], "write")
 
     def test_given_a_refused_grant_when_collaborators_run_then_that_repository_fails_and_the_rest_go_on(self):
         forgejo = FakeForgejo(existing={n: forgejo_repository(n) for n in ("shop-api", "toolkit")},
@@ -1630,7 +1629,7 @@ class CollaboratorsTests(unittest.TestCase):
         run = self.run_collaborators(forgejo=forgejo)
         self.assertEqual(run.code, 1)
         self.assertIn("shop-api: could not set the collaborators: PUT", run.err)
-        self.assertEqual(forgejo.collaborators[("toolkit", "claude")], "write")
+        self.assertEqual(forgejo.collaborators[("toolkit", "renovate")], "write")
 
     def test_given_only_when_collaborators_run_then_just_those_are_done_and_a_name_outside_the_catalog_exits_2(self):
         run = self.run_collaborators(["collaborators", "--only", "toolkit"])
@@ -1686,7 +1685,7 @@ def verified_world(names=("toolkit",), catalog_names=CATALOG_NAMES, **github_fie
         refs={n: {**heads, "refs/pull/1/head": SHA_OTHER} for n in names},
         hooks={n: [{"id": 4, "type": "gitea", "active": True, "config": {"url": WEBHOOK_URL}}] for n in in_catalog},
         collaborators={(n, user): permission for n in in_catalog for user, permission in
-                       (("jenkins", "write"), ("jenkins-ci", "read"), ("renovate", "write"), ("claude", "write"))})
+                       (("jenkins", "write"), ("jenkins-ci", "read"), ("renovate", "write"))})
     return gh, forgejo
 
 
@@ -2078,12 +2077,12 @@ class VerifyTests(unittest.TestCase):
 
     def test_given_a_bot_with_another_permission_when_verified_then_it_fails_naming_both(self):
         gh, forgejo = verified_world()
-        forgejo.collaborators[("toolkit", "claude")] = "read"
+        forgejo.collaborators[("toolkit", "renovate")] = "read"
         forgejo.collaborators[("toolkit", "jenkins-ci")] = "write"
         run = self.run_verify((gh, forgejo))
         self.assert_only_failing(run, "toolkit", "collaborators")
         detail = self.row(run, "toolkit", "collaborators")[3]
-        self.assertIn("claude: has read, wants write", detail)
+        self.assertIn("renovate: has read, wants write", detail)
         self.assertIn("jenkins-ci: has write, wants read", detail)
 
     def test_given_another_jenkins_user_in_the_catalog_when_verified_then_that_one_is_the_bot_looked_for(self):

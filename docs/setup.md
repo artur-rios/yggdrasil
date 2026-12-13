@@ -1048,9 +1048,9 @@ see (a private one it was not given) is a repository Jenkins cannot scan or chec
 add `jenkins` to `COMPOSE_PROFILES` and run `platform.sh up` again (9.3).
 
 Moving repositories from GitHub, `scripts/migrate.py collaborators` gives the bots their access instead, on
-every catalog repository: `jenkins` and `renovate` write, `jenkins-ci` read, and a fourth account, **`claude`**,
-write (the AI development user's; it needs no token yet). Make `claude` with `forgejo_user create` as above
-before it runs ([cutover.md](cutover.md#23-forgejo-the-controller-and-the-agents)).
+every catalog repository: `jenkins` and `renovate` write, `jenkins-ci` read. There is no account for the AI
+development user: it works with the owner's token ([hosts.md](hosts.md#ai-development-as-dev)), so what it
+pushes and merges is the owner's ([cutover.md](cutover.md#23-forgejo-the-controller-and-the-agents)).
 
 ### 9.8 The CI and release agents
 
@@ -1712,8 +1712,8 @@ code's side. A repository takes part by having a [`yggdrasil.yml`](catalog.md#re
 [`repositories`](catalog.md#repositories) entry, named after its catalog id) runs the one
 [`jenkins/Jenkinsfile.default`](../jenkins/Jenkinsfile.default), which Configuration as Code keeps inside Jenkins
 (Config File Provider, `yggdrasil-default`) and runs in the Groovy sandbox. It only loads the yggdrasil library
-and calls it. Why: a branch pushed by anyone who is not the owner (the `claude` account, a Renovate pull
-request) would otherwise run its own pipeline code, with every credential in Jenkins within reach. What a
+and calls it. Why: a branch pushed by anyone who is not the owner (a user of `forge.developers`, a Renovate
+pull request) would otherwise run its own pipeline code, with every credential in Jenkins within reach. What a
 repository controls is **data**: its `yggdrasil.yml` names images, commands, globs and the *names* of
 credentials. The library decides what to do with them, runs the commands only inside containers on the `ci`
 agent (checks) or the `release` agent (releases), and binds a credential only if the catalog allows that

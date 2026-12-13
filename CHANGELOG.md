@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **`migrate.py collaborators` no longer asks for a `claude` account.** The catalog has had no
+  `forge.developers` since the AI development user moved to the owner's token, and the `claude` account was
+  made inactive, yet the command still granted it write on every repository: each run ended with one
+  `500 collaborator's account is inactive` failure per repository, after the real bots were granted. The bots are
+  now `forge.jenkinsUser`, `jenkins-ci` and `renovate`, and `verify` checks only those. setup.md (9.7) and
+  cutover.md no longer ask for the account. **Upgrading:** nothing to do; a `claude` collaborator already on a
+  repository is left as it is (remove it by hand in **Settings → Collaborators** if you want it gone).
+
 ## [0.21.2] - 2026-12-12
 
 ### Added

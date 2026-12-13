@@ -1322,8 +1322,10 @@ class ForgejoLiveTests(ForgejoClient, unittest.TestCase):
         self.assertEqual(err.splitlines()[:3], ["2 failures:", "  jenkins-ci: not on Forgejo: create it first (docs/setup.md 9.7)",
                                                 "  renovate: not on Forgejo: create it first (docs/setup.md 9.7)"])
         # (A failure is printed where it happens, then listed again at the end.)
-        self.assertEqual(out.splitlines()[2:], [f"{repo}: jenkins: write granted", f"{repo}: claude: write granted"])
-        self.assertEqual((permission("jenkins"), permission("claude")), ("write", "write"))
+        self.assertEqual(out.splitlines()[2:], [f"{repo}: jenkins: write granted"])
+        self.assertEqual(permission("jenkins"), "write")
+        # claude has an account here (a developer of the other tests), but it is not a bot: never granted.
+        self.assertIsNone(permission("claude"))
 
         for user in ("jenkins-ci", "renovate"):
             self.admin_cli("create", "--username", user, "--password", f"throwaway-{uuid.uuid4().hex}",
@@ -1331,19 +1333,19 @@ class ForgejoLiveTests(ForgejoClient, unittest.TestCase):
         code, out, err = self.migrate_run(["collaborators"], catalog)
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(out.splitlines(), [f"{repo}: jenkins: already write", f"{repo}: jenkins-ci: read granted",
-                                            f"{repo}: renovate: write granted", f"{repo}: claude: already write"])
+                                            f"{repo}: renovate: write granted"])
         self.assertEqual({user: permission(user) for user in ("jenkins", "jenkins-ci", "renovate", "claude")},
-                         {"jenkins": "write", "jenkins-ci": "read", "renovate": "write", "claude": "write"})
+                         {"jenkins": "write", "jenkins-ci": "read", "renovate": "write", "claude": None})
 
         # A bot whose permission was changed is brought back; a second run changes nothing.
-        owner.request("PUT", f"/repos/{OWNER}/{repo}/collaborators/claude", {"permission": "read"})
+        owner.request("PUT", f"/repos/{OWNER}/{repo}/collaborators/renovate", {"permission": "read"})
         code, out, err = self.migrate_run(["collaborators"], catalog)
         self.assertEqual((code, err), (0, ""), out)
-        self.assertIn(f"{repo}: claude: changed from read to write", out.splitlines())
-        self.assertEqual(permission("claude"), "write")
+        self.assertIn(f"{repo}: renovate: changed from read to write", out.splitlines())
+        self.assertEqual(permission("renovate"), "write")
         code, out, err = self.migrate_run(["collaborators"], catalog)
         self.assertEqual((code, err), (0, ""), out)
-        self.assertEqual(len(out.splitlines()), 4)
+        self.assertEqual(len(out.splitlines()), 3)
         self.assertTrue(all(": already " in line for line in out.splitlines()), out)
 
         # verify reads the webhook and the collaborators back from Forgejo's own lists. GitHub's side is this
@@ -1358,7 +1360,7 @@ class ForgejoLiveTests(ForgejoClient, unittest.TestCase):
         code, out, rows = verified()
         self.assertEqual(rows["webhook"][0], "FAIL", out)
         self.assertIn(f"{jenkins}/gitea-webhook/post", rows["webhook"][1])
-        self.assertEqual(rows["collaborators"], ["ok", "jenkins write, jenkins-ci read, renovate write, claude write"])
+        self.assertEqual(rows["collaborators"], ["ok", "jenkins write, jenkins-ci read, renovate write"])
         owner.request("POST", f"/repos/{OWNER}/{repo}/hooks",
                       rules.forgejo_webhook({"url": f"{jenkins}/gitea-webhook/post", "secret": "a-throwaway-secret"}))
         code, out, rows = verified()
