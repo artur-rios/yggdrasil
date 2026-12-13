@@ -548,9 +548,9 @@ mirror:
   9.2's table says. Without it a library's tag build packs, then fails at the push.
 - **9.6**: the first account is the owner, `--username artur-rios`: the catalog's `owner` is the Forgejo owner of
   every repository.
-- **9.7**: `jenkins`, `jenkins-ci` and `renovate` with their tokens, **and a fourth account, `claude`**, made the
-  same way with no token (its development user comes later): `migrate.py collaborators` gives it write access
-  and `verify` checks it. The collaborators of 9.7's last paragraph are **not** given by hand: the repositories
+- **9.7**: `jenkins`, `jenkins-ci` and `renovate` with their tokens: `migrate.py collaborators` gives them their
+  access and `verify` checks it. The AI development user has no account of its own: it works with the owner's
+  token ([hosts.md](hosts.md#ai-development-as-dev)). The collaborators of 9.7's last paragraph are **not** given by hand: the repositories
   are not there yet; 5.14 does it.
 - **9.4**: Jenkins' jobs exist for every catalog application, and each one's scan fails to find its repository
   on Forgejo: expected until the window. GitHub's webhook stays active for the old controller.
@@ -2239,7 +2239,7 @@ python3 scripts/migrate.py collaborators | tee ~/cutover-log/collaborators.txt
 ```
 
 On every catalog repository (`python3 scripts/catalog.py repository-names`): `jenkins` write, `jenkins-ci` read,
-`renovate` write, `claude` write. It runs before `rules.py` because Forgejo drops a user without write access
+`renovate` write. It runs before `rules.py` because Forgejo drops a user without write access
 from a protection's lists, silently.
 
 Your fork of yggdrasil is not a catalog repository, but Jenkins reads its library and its `scripts/` from it with

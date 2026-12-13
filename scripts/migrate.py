@@ -63,7 +63,7 @@ and goes on to the next, so a re-run picks up where it stopped):
               run import first"). Covers every repository of the GitHub owner, as prepare-github does.
   collaborators
               gives the bots their permission on every catalog repository (catalog.py repository-names):
-              forge.jenkinsUser (jenkins) write, jenkins-ci read, renovate write, claude write. Forgejo
+              forge.jenkinsUser (jenkins) write, jenkins-ci read, renovate write. Forgejo
               drops whitelisted users that cannot write, so this runs before rules.py. A bot account
               Forgejo does not have is named once (not once per repository) and left out: create it first,
               docs/setup.md 9.7. A collaborator with another permission is set to the right one; one that
@@ -876,10 +876,10 @@ cmd_mirrors.arguments = lambda sub: sub.add_argument(
 def bot_permissions(ctx):
     """The permission each bot account has on every catalog repository, in the order they are applied:
     [(user, permission)]. Jenkins' account is the catalog's (forge.jenkinsUser, `jenkins` by default); it
-    writes (statuses, merges, tags, releases). Its read-only twin, the Renovate and claude accounts are fixed
-    names (docs/setup.md 9.7)."""
+    writes (statuses, merges, tags, releases). Its read-only twin and the Renovate account are fixed names
+    (docs/setup.md 9.7). The AI development user works with the owner's token, so it has no account here."""
     permissions = {catalog_module.forge(ctx.catalog)["jenkinsUser"]: "write"}
-    permissions.update({"jenkins-ci": "read", "renovate": "write", "claude": "write"})
+    permissions.update({"jenkins-ci": "read", "renovate": "write"})
     return list(permissions.items())
 
 
@@ -950,7 +950,7 @@ def _collaborators_one(ctx, name, bots):
 
 def cmd_collaborators(ctx, args):
     """Gives the bot accounts their permission on every catalog repository: jenkins write, jenkins-ci read,
-    renovate write, claude write. A bot account Forgejo lacks is named once. Needs only FORGE_TOKEN."""
+    renovate write. A bot account Forgejo lacks is named once. Needs only FORGE_TOKEN."""
     ctx.forgejo  # a missing token is a usage error before any output
     names = catalog_module.repository_names(ctx.catalog)
     if ctx.only:
