@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.5] - 2026-12-16
+
 ### Added
 
 - **`ygg setup` walks an application's variables, and `ygg setup --check` finds what is missing.** It lists
@@ -2186,7 +2188,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.4...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.5...HEAD
+[0.21.5]: https://github.com/artur-rios/yggdrasil/compare/v0.21.4...v0.21.5
 [0.21.4]: https://github.com/artur-rios/yggdrasil/compare/v0.21.3...v0.21.4
 [0.21.3]: https://github.com/artur-rios/yggdrasil/compare/v0.21.2...v0.21.3
 [0.21.2]: https://github.com/artur-rios/yggdrasil/compare/v0.21.1...v0.21.2
