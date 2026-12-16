@@ -14,6 +14,7 @@ Reference for everything below is `scripts/vars.py`, which `ygg vars <command>` 
 - [Commands](#commands)
 - [Secrets and masking](#secrets-and-masking)
 - [Values the store refuses](#values-the-store-refuses)
+- [Description files](#description-files)
 - [Moving to the store](#moving-to-the-store)
 - [Backup and recovery](#backup-and-recovery)
 - [How deploys use it](#how-deploys-use-it)
@@ -180,6 +181,37 @@ ygg vars rollback 42
 Day-to-day tasks, each with the exact commands. `<app>` and `<env>` stand for an application and an
 environment of `catalog.yaml`, e.g. `heimdall-api` and `production`.
 
+**Set up an application in an environment**
+
+```bash
+ygg setup <app> <env>          # both asked when left out
+ygg setup <app> <env> --all    # the optional variables too
+```
+
+Menu: Applications › setup.
+
+It lists the variables the application's Compose files read (the stack's own, or the checkout's
+`docker-compose.yml`, then the overlays), says which are set and where each comes from, then asks
+for each missing one. Enter accepts the proposal in brackets: a generated secret (never shown), a
+host from the catalog and `DOMAIN`, a reference, or the Compose default. A secret is typed hidden;
+an empty answer skips it. Set variables are offered only if you ask to review them, and a set one
+is replaced only after it shows the old and the new value (masked for a secret) and you confirm.
+It writes only to `<app>@<env>`, through `ygg vars set` with the value on stdin, and ends with
+what is still missing and the deploy command. Its proposals come from the application's
+[description file](#description-files), when it has one.
+
+**Find what is missing before a deploy does**
+
+```bash
+ygg setup --check                  # every application and environment of this host
+ygg setup --check <app> [<env>]
+```
+
+It lists every required variable (read as `${NAME:?...}`) without a value, and every reference
+whose target is missing. A pair whose service file is in a checkout that isn't there is reported
+as unknown. In a terminal it then offers to set the missing ones. Exit status 0 when nothing is
+missing, 1 when something still is.
+
 **See what an application gets in an environment, and where each value comes from**
 
 ```bash
@@ -306,6 +338,49 @@ and there is no `$$` escape. In return the store refuses, at `set`, `edit` and `
 
 Nothing is stored when one value in a command or edit is refused. For a password, use letters and
 digits (`openssl rand -hex 16`), or any characters but `'`.
+
+## Description files
+
+`stacks/<application>.vars.yml` tells `ygg setup` what a prompt alone can't know. It is optional:
+without one, each variable is asked for with its Compose default. Every field is optional:
+
+```yaml
+variables:
+  MONETA_SECRETS_KEY:
+    generate: base64:32
+    hint: Encrypts Moneta's secrets at rest. Keep a copy in your password manager.
+  MONETA_API_PUBLIC_URL:
+    value: https://{host}
+  MONETA_HEIMDALL_TOKEN_ISSUER:
+    value: ${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_ISSUER}
+  ASPNETCORE_ENVIRONMENT:
+    value: { development: Development, homologation: Staging, production: Production }
+    ask: optional
+```
+
+| Field | Meaning |
+|---|---|
+| `value` | The proposal: a template (below), or a map from environment to template. An environment the map leaves out gets no proposal |
+| `generate` | `base64:<bytes>` or `hex:<bytes>`, 16 to 128 bytes: fresh random bytes, stored as a secret and never shown. Not with `value` |
+| `hint` | One line shown before the question, and again at the end when it is still missing |
+| `secret` | `true` or `false`, over the name rule of [Secrets and masking](#secrets-and-masking) |
+| `print` | `sha256`: print the stored value's SHA-256 (for a key whose hash goes elsewhere, as Hermes' clients) |
+| `ask` | `optional`: walk this optional variable without `--all` |
+
+| Placeholder | Becomes |
+|---|---|
+| `{host}` | The application's public host in the environment: its `host`, the environment's `hostSuffix`, `DOMAIN` |
+| `{host:<application>}` | Another application's public host in the same environment |
+| `{environment}` | The environment's id |
+| `{domain}` | `DOMAIN` |
+| `{generate:base64:<bytes>}`, `{generate:hex:<bytes>}` | Random bytes inside a longer value, such as a connection string's password |
+
+A value that is exactly `${ref:<application>:<KEY>}` is stored as a [reference](#references), but
+only when its target exists in that environment: otherwise `ygg setup` says which key is missing
+where and asks for the value. Without `DOMAIN`, a host can't be proposed and the question says so.
+The file is checked when it is read (an unknown field or placeholder, a variable no Compose file
+reads, `generate` with `value`): `ygg setup` stops before asking anything and names the entry.
+`scripts/test_ygg_setup.py` checks the shipped ones, Moneta's two among them.
 
 ## Moving to the store
 

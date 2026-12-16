@@ -7,6 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`ygg setup` walks an application's variables, and `ygg setup --check` finds what is missing.** It lists
+  the variables the application's Compose files read, says which are set, and asks for each missing one with
+  a proposal: a generated secret, a host from the catalog and `DOMAIN`, a reference, or the Compose default.
+  It replaces a set value only after showing the old and the new one (masked for a secret) and a yes, and
+  writes only to `<application>@<environment>`. `--check` reports every required variable without a value on
+  the host and offers to set them; its exit status says whether anything is missing. An optional
+  `stacks/<application>.vars.yml` describes the proposals (docs/variables.md, Description files);
+  `moneta-api` and `moneta-ui` ship with one. **Upgrading:** pull and use it; nothing changes otherwise.
+
+### Fixed
+
+- **An API's variables no longer include `PGDATA`.** `ygg add` and `ygg config` read the proxy overlays'
+  escaped `$${PGDATA%/*}` as a variable, so each API's variables created from its stack files held an empty
+  `PGDATA`. They now take their list from the same code as `ygg setup`, which also reads an application's own
+  `docker-compose.yml` from its checkout, as `deploy.sh` does. **Upgrading:** an empty `PGDATA` already stored
+  is harmless; remove it with `ygg vars unset <application>@<environment> PGDATA` if you like.
+
 ## [0.21.4] - 2026-12-13
 
 ### Changed
