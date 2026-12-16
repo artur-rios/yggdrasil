@@ -41,7 +41,7 @@ variables:
     hint: Set it before the first deploy; the database volume is initialised with it.
   MONETA_DATA_CONNECTIONSTRING:
     value: Host=db;Port=5432;Database=moneta;Username=moneta;Password={generate:hex:24}
-    hint: "At the first deploy, create the role with this password, one line at a time: docker exec -it moneta-api-<environment>-db-1 psql --username postgres, then CREATE ROLE moneta LOGIN; then \\password moneta; then CREATE DATABASE moneta OWNER moneta; and deploy again. Read the password with ygg vars get moneta-api@<environment> MONETA_DATA_CONNECTIONSTRING --reveal."
+    hint: "A new database volume gets the role and the database from this string at the first deploy. On a volume made by hand before yggdrasil 0.21.6 they already exist; to make them by hand, one line at a time: docker exec -it moneta-api-<environment>-db-1 psql --username postgres, then CREATE ROLE moneta LOGIN; then \\password moneta; then CREATE DATABASE moneta OWNER moneta;"
 
   # Public addresses.
   MONETA_API_PUBLIC_URL:

@@ -25,7 +25,9 @@
 #
 # The database: PostgreSQL in its own container, `db`, as heimdall-api's and fortuna-api's
 # (stacks/heimdall-api.proxy.yml says why each line is there): the volume moneta-api-<environment>_db,
-# Host=db in MONETA_DATA_CONNECTIONSTRING, and DB_SUPERUSER_PASSWORD. The image's entrypoint applies
+# Host=db in MONETA_DATA_CONNECTIONSTRING, and DB_SUPERUSER_PASSWORD. On a new volume, moneta-db-init
+# (below) creates the API's role and database from MONETA_DATA_CONNECTIONSTRING; a volume made before
+# yggdrasil 0.21.6 got them by hand. The image's entrypoint applies
 # the migrations before the API starts (MONETA_RUN_MIGRATIONS, true by default). backup.sh dumps it
 # every night once its item is in backup.conf (`postgres moneta-api-<environment>-db-1 postgres`,
 # docs/hosts.md), and moneta-api's docs/operations/backup-and-restore.md is its restore.
