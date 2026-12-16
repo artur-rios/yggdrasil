@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.6] - 2026-12-16
+
 ### Changed
 
 - **moneta-api's first deploy in a new environment creates its database role.** It failed until the `moneta` role
@@ -2198,7 +2200,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.5...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.6...HEAD
+[0.21.6]: https://github.com/artur-rios/yggdrasil/compare/v0.21.5...v0.21.6
 [0.21.5]: https://github.com/artur-rios/yggdrasil/compare/v0.21.4...v0.21.5
 [0.21.4]: https://github.com/artur-rios/yggdrasil/compare/v0.21.3...v0.21.4
 [0.21.3]: https://github.com/artur-rios/yggdrasil/compare/v0.21.2...v0.21.3
