@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **moneta-api's first deploy in a new environment creates its database role.** It failed until the `moneta` role
+  and database were made by hand in psql. The stack's PostgreSQL now runs an init script on a new volume
+  (`moneta-db-init` in `stacks/moneta-api.proxy.yml`) that creates them from `MONETA_DATA_CONNECTIONSTRING` when its
+  `Host` is `db`; otherwise it logs why it skipped, and the database still starts. The password is never printed.
+  **Upgrading:** nothing to do. An existing volume never runs the script, and its role is already there. The `db`
+  service now also reads `MONETA_DATA_CONNECTIONSTRING`, so the next moneta-api deploy restarts its database
+  container once (data untouched), and so does any later change to that variable.
+
 ## [0.21.5] - 2026-12-16
 
 ### Added
