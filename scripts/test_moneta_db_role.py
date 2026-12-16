@@ -122,6 +122,13 @@ class InitScriptTests(unittest.TestCase):
         self.assert_nothing_created()
         self.assertRegex(self.logs(), r"moneta-db-init: skipped: .*[Pp]assword")
 
+    def test_given_the_superuser_as_username_when_initialised_then_the_password_is_in_no_log_line(self):
+        # CREATE ROLE fails (postgres exists): the server's own log would quote the failing statement.
+        self.start(f"Host=db;Database=moneta;Username=postgres;Password={self.PASSWORD}")
+        logs = self.logs()
+        self.assertIn("moneta-db-init: could not create", logs)
+        self.assertNotIn(self.PASSWORD, logs)
+
     def test_given_any_connection_string_when_initialised_then_the_password_is_in_no_log_line(self):
         self.start(f"Host=db;Database=moneta;Username=moneta;Password={self.PASSWORD}")
         logs = self.logs()

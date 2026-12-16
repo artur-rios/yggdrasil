@@ -156,10 +156,11 @@ configs:
             return 0
           fi
         done
-        # psql's own variables quote the names and the password; its messages are not shown, since an error's
-        # context line would quote the statement, password included.
+        # psql's own variables quote the names and the password. Neither side may echo the statement, which holds the
+        # password: psql's messages are not shown, and log_min_error_statement=panic keeps the server from logging a
+        # failing statement (a role that already exists, a reserved name) to the container's log.
         if printf '%s\n' 'CREATE ROLE :"u" LOGIN PASSWORD :'"'"'p'"'"';' 'CREATE DATABASE :"d" OWNER :"u";' \
-          | psql -v ON_ERROR_STOP=1 --no-psqlrc --quiet --username "$${POSTGRES_USER:-postgres}" --dbname postgres \
+          | PGOPTIONS='-c log_min_error_statement=panic' psql -v ON_ERROR_STOP=1 --no-psqlrc --quiet --username "$${POSTGRES_USER:-postgres}" --dbname postgres \
               -v u="$$username" -v p="$$password" -v d="$$database" > /dev/null 2>&1; then
           echo "moneta-db-init: created the role $$username and the database $$database"
         else
