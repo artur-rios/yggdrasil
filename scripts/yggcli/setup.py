@@ -203,3 +203,104 @@ def load_description(ctx, app, var_list, path=None):
         found[name] = Description(name, value, generate, str(fields.get("hint") or ""), fields.get("secret"),
                                   fields.get("print"), fields.get("ask") == "optional")
     return found
+
+
+@dataclasses.dataclass
+class Proposal:
+    value: str | None
+    secret: bool
+    shown: str
+    note: str = ""
+
+
+def _generated(kind, size):
+    import base64
+    import secrets
+    data = secrets.token_bytes(int(size))
+    return base64.b64encode(data).decode() if kind == "base64" else data.hex()
+
+
+def _expand(ctx, app, env, template):
+    """(value, generated, note): the template with its placeholders filled, or (None, False, why)."""
+    generated = False
+    domain = None
+
+    def get_domain():
+        nonlocal domain
+        if domain is None:
+            domain = ctx.platform_value("DOMAIN")
+        if not domain:
+            raise SetupError("DOMAIN isn't set in the platform scope (ygg vars set platform DOMAIN=...)")
+        return domain
+
+    def host_of(application):
+        cat_module = context.catalog_module()
+        try:
+            found = cat_module.public_host(ctx.catalog(), application, env, get_domain())
+        except cat_module.CatalogError as error:
+            raise SetupError(str(error)) from None
+        if not found:
+            raise SetupError(f"{application} has no public host in {env}")
+        return found
+
+    def fill(match):
+        nonlocal generated
+        word = match[1]
+        if word == "environment":
+            return env
+        if word == "domain":
+            return get_domain()
+        if match[3]:
+            generated = True
+            return _generated(match[3], match[4])
+        return host_of(match[2] or app)
+
+    try:
+        return PLACEHOLDER.sub(fill, template), generated, ""
+    except SetupError as error:
+        return None, False, str(error)
+
+
+def propose(ctx, app, env, var, desc, layered):
+    """What `ygg setup` proposes for one variable of the pair. `layered(app, env)` is the store's
+    Store.layered, which says whether a reference's target exists."""
+    v = context.vars_module()
+    name_secret = desc.secret if desc and desc.secret is not None else v.is_secret_name(var.name)
+
+    def none(note=""):
+        return Proposal(None, name_secret, "", note)
+
+    if desc and desc.generate:
+        template = "{generate:%s}" % desc.generate
+    elif desc and isinstance(desc.value, dict):
+        template = desc.value.get(env)
+        if template is None:
+            return none(f"the description has no value for {env}")
+    elif desc and desc.value is not None:
+        template = desc.value
+    elif var.name == "PUBLIC_HOST":
+        template = "{host}"
+    elif var.default:
+        shown = v.mask(var.default) if name_secret else var.default
+        return Proposal(var.default, name_secret, shown)
+    else:
+        return none()
+
+    reference = v.REFERENCE.match(template)
+    if reference:
+        target_app, target_key = reference[1], reference[2]
+        target = layered(target_app, env).get(target_key)
+        if target is None:
+            return none(f"{target_app} has no {target_key} in {env}: set it there, or type the value")
+        if v.REFERENCE.match(target[0]):
+            return none(f"{target_app}'s {target_key} in {env} is itself a reference")
+        secret = name_secret or target[2]
+        shown = v.mask(target[0]) if secret else target[0]
+        return Proposal(template, secret, f"{shown} (ref → {target_app}:{target_key})")
+
+    value, generated, note = _expand(ctx, app, env, template)
+    if value is None:
+        return none(note)
+    secret = desc.secret if desc and desc.secret is not None else (generated or name_secret)
+    shown = "(generated)" if generated else (v.mask(value) if secret else value)
+    return Proposal(value, secret, shown)

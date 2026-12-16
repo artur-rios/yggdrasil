@@ -137,5 +137,82 @@ class DescriptionTests(Scratch):
         self.assertEqual(setup.load_description(self.ctx, "moneta-docs", listed, path=self.dir / "none.yml"), {})
 
 
+class ProposalTests(Scratch):
+    def var(self, name, default=""):
+        return setup.Var(name, True, default, ("stacks/x.yml",))
+
+    def layered(self, app, env):
+        with self.v.Store.open(self.dir, readonly=True) as store:
+            return store.layered(app, env)
+
+    def propose(self, name, env="homologation", app="moneta-api", default="", **fields):
+        desc = setup.Description(name, **fields) if fields else None
+        return setup.propose(self.ctx, app, env, self.var(name, default), desc, self.layered)
+
+    def test_given_host_placeholders_when_proposed_then_hosts_carry_the_suffix_and_domain(self):
+        self.assertEqual(self.propose("U", value="https://{host}").value, "https://moneta-api-hml.test.example.com")
+        self.assertEqual(self.propose("U", value="https://{host:moneta-ui}").value, "https://moneta-hml.test.example.com")
+        self.assertEqual(self.propose("U", env="production", value="https://{host}").value,
+                         "https://moneta-api.test.example.com")
+        self.assertEqual(self.propose("U", value="http://heimdall-api.{environment}:8080/").value,
+                         "http://heimdall-api.homologation:8080/")
+
+    def test_given_an_environment_map_when_proposed_then_the_environment_value_is_used_and_others_get_none(self):
+        value = {"homologation": "Staging", "production": "Production"}
+        self.assertEqual(self.propose("ASPNETCORE_ENVIRONMENT", value=value).value, "Staging")
+        self.assertIsNone(self.propose("ASPNETCORE_ENVIRONMENT", env="development", value=value).value)
+
+    def test_given_generate_when_proposed_twice_then_values_differ_decode_to_the_size_and_are_secret(self):
+        import base64
+        first, second = (self.propose("S", generate="base64:32") for _ in range(2))
+        self.assertNotEqual(first.value, second.value)
+        self.assertEqual(len(base64.b64decode(first.value)), 32)
+        self.assertTrue(first.secret)
+        self.assertEqual(first.shown, "(generated)")
+        hexed = self.propose("S", generate="hex:24")
+        self.assertRegex(hexed.value, r"^[0-9a-f]{48}$")
+
+    def test_given_a_generate_placeholder_inside_a_value_when_proposed_then_only_that_part_is_random(self):
+        found = self.propose("MONETA_DATA_CONNECTIONSTRING",
+                             value="Host=db;Username=moneta;Password={generate:hex:24}")
+        self.assertRegex(found.value, r"^Host=db;Username=moneta;Password=[0-9a-f]{48}$")
+        self.assertTrue(found.secret)
+        self.assertEqual(found.shown, "(generated)")
+
+    def test_given_a_reference_whose_target_exists_when_proposed_then_it_is_proposed_as_written(self):
+        with self.v.Store.open(self.dir) as store:
+            store.set("app:heimdall-api@homologation", "HEIMDALL_AUTH_TOKEN_ISSUER", "heimdall", None, "set")
+        reference = "${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_ISSUER}"
+        found = self.propose("MONETA_HEIMDALL_TOKEN_ISSUER", value=reference)
+        self.assertEqual(found.value, reference)
+        self.assertIn("heimdall", found.shown)
+
+    def test_given_a_reference_whose_target_is_missing_when_proposed_then_nothing_is_proposed_and_the_note_names_it(self):
+        found = self.propose("MONETA_HEIMDALL_TOKEN_ISSUER", value="${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_ISSUER}")
+        self.assertIsNone(found.value)
+        self.assertIn("heimdall-api has no HEIMDALL_AUTH_TOKEN_ISSUER in homologation", found.note)
+
+    def test_given_no_domain_when_a_host_is_proposed_then_nothing_is_proposed_and_the_note_says_why(self):
+        with self.v.Store.open(self.dir) as store:
+            store.unset("platform", "DOMAIN", "unset")
+        found = self.propose("U", value="https://{host}")
+        self.assertIsNone(found.value)
+        self.assertIn("DOMAIN", found.note)
+        self.assertIsNone(self.propose("PUBLIC_HOST").value)
+
+    def test_given_no_description_when_proposed_then_the_compose_default_is_the_proposal(self):
+        found = self.propose("MONETA_SCHEDULER_ENABLED", default="true")
+        self.assertEqual((found.value, found.shown, found.secret), ("true", "true", False))
+        self.assertIsNone(self.propose("MONETA_HEIMDALL_SCOPE_ID").value)
+
+    def test_given_public_host_without_description_when_proposed_then_it_is_the_catalog_host(self):
+        self.assertEqual(self.propose("PUBLIC_HOST").value, "moneta-api-hml.test.example.com")
+
+    def test_given_a_secret_name_with_a_typed_default_when_proposed_then_it_is_secret_and_masked(self):
+        found = self.propose("SOME_PASSWORD", default="a-long-default-value")
+        self.assertTrue(found.secret)
+        self.assertNotIn("a-long-default-value", found.shown)
+
+
 if __name__ == "__main__":
     unittest.main()
