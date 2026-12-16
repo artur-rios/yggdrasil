@@ -6,8 +6,13 @@ else the checkout's docker-compose.yml), stacks/<id>.<mode>.yml and stacks/<id>.
 A `${NAME:?...}` anywhere makes NAME required. `$${...}` is Compose's escape for a literal `$`."""
 
 import dataclasses
+import getpass
+import hashlib
+import os
 import pathlib
 import re
+import subprocess
+import sys
 
 from . import context
 
@@ -304,3 +309,207 @@ def propose(ctx, app, env, var, desc, layered):
     secret = desc.secret if desc and desc.secret is not None else (generated or name_secret)
     shown = "(generated)" if generated else (v.mask(value) if secret else value)
     return Proposal(value, secret, shown)
+
+
+# ---- What is set, and the walk ------------------------------------------------------------------
+
+@dataclasses.dataclass
+class Row:
+    var: Var
+    state: str      # set, missing, or broken (a reference whose target is missing)
+    origin: str     # app@env, app, env, ref → <app>:<KEY>; "" when missing
+    shown: str      # the value as the summary shows it: masked for a secret
+    secret: bool = False
+
+
+def status(ctx, app, env, store, var_list):
+    """Each listed variable of the pair: set, missing or broken. References are followed one by one,
+    so one broken reference doesn't hide the others (Store.resolve raises for the whole pair)."""
+    v = context.vars_module()
+    layered = store.layered(app, env)
+    rows = []
+    for var in var_list.variables:
+        found = layered.get(var.name)
+        if found is None:
+            rows.append(Row(var, "missing", "", ""))
+            continue
+        value, origin, secret = found
+        reference = v.REFERENCE.match(value)
+        if reference:
+            target = store.layered(reference[1], env).get(reference[2])
+            origin = f"ref → {reference[1]}:{reference[2]}"
+            if target is None or v.REFERENCE.match(target[0]):
+                rows.append(Row(var, "broken", origin, f"{reference[1]} has no {reference[2]} in {env}"))
+                continue
+            value, secret = target[0], secret or target[2]
+        if not value:
+            rows.append(Row(var, "missing", origin, ""))
+            continue
+        rows.append(Row(var, "set", origin, v.mask(value) if secret else value, secret))
+    return rows
+
+
+class Prompts:
+    """The terminal's questions. Tests pass their own with the same four methods."""
+
+    def say(self, text):
+        print(text)
+
+    def ask(self, question, default=""):
+        answer = input(f"{question}{f' [{default}]' if default else ''}: ").strip()
+        return answer or default
+
+    def ask_hidden(self, question):
+        return getpass.getpass(f"{question}: ").strip()
+
+    def confirm(self, question, default=False):
+        answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+        return default if not answer else answer in ("y", "yes")
+
+
+def write(ctx, app, env, key, value, secret):
+    """Stores one value in <app>@<env> through `vars.py set KEY=-`, the value on stdin, never in the
+    arguments. (ok, the reason when not ok)."""
+    v = context.vars_module()
+    try:
+        v.validate_entry(f"app:{app}@{env}", key, value)
+    except v.VarsError as error:
+        return False, f"vars: {error}"
+    result = subprocess.run(
+        [sys.executable, str(ctx.scripts / "vars.py"), "set", f"{app}@{env}", f"{key}=-",
+         "--secret" if secret else "--no-secret"],
+        input=value + "\n", capture_output=True, text=True, env=dict(os.environ, YGG_SECRETS_DIR=str(ctx.secrets)))
+    return result.returncode == 0, result.stderr.strip()
+
+
+def _origin_text(origin, app, env):
+    return {"app@env": f"{app}@{env}", "app": f"{app} (every environment)",
+            "env": f"@{env} (every application in {env})"}.get(origin, origin)
+
+
+def _walked(var_list, descriptions, include_optional):
+    """The variables to walk: required ones, then optional ones when asked (--all, or ask: optional),
+    each group in the description's order first, then in the order the Compose files read them."""
+    rank = {name: index for index, name in enumerate(descriptions)}
+    chosen = [var for var in var_list.variables
+              if var.required or include_optional or (descriptions.get(var.name) and descriptions[var.name].ask_optional)]
+    return sorted(chosen, key=lambda var: (not var.required, rank.get(var.name, len(rank))))
+
+
+def walk(ctx, app, env, prompts, *, review_set=None, include_optional=False, only_missing=False, writer=write):
+    """Walks the pair's variables: says what is set and missing, asks for each missing one, and, when
+    asked to review, offers to replace each set one, confirming the replacement. Returns how many
+    required variables are still missing."""
+    var_list = stack_variables(ctx, app, env)
+    descriptions = load_description(ctx, app, var_list)
+    v = context.vars_module()
+    if not var_list.complete:
+        prompts.say(f"No checkout at {var_list.missing_checkout}: only the overlays' variables can be listed "
+                    f"(clone it, or deploy {app} once, to see all of them).")
+    walked = _walked(var_list, descriptions, include_optional)
+    with ctx.store() as store:
+        rows = {row.var.name: row for row in status(ctx, app, env, store, var_list)}
+        layered = store.layered
+
+        def proposal_for(var):
+            return propose(ctx, app, env, var, descriptions.get(var.name), layered)
+
+        required = [var for var in var_list.variables if var.required]
+        set_count = sum(1 for var in required if rows[var.name].state == "set")
+        prompts.say(f"{app} in {env}: {set_count} of {len(required)} required variables set.")
+        prompts.say("")
+        proposals = {}
+        for var in walked:
+            row = rows[var.name]
+            if row.state == "set":
+                prompts.say(f"  set      {var.name}  {row.shown}  ({row.origin})")
+                continue
+            proposals[var.name] = proposal_for(var)
+            plan = proposals[var.name].shown or "to ask"
+            if row.state == "broken":
+                plan = f"{row.shown}; {plan}"
+            prompts.say(f"  {row.state:<8} {var.name}  {plan}")
+        prompts.say("")
+
+    set_rows = [rows[var.name] for var in walked if rows[var.name].state == "set"]
+    review = False
+    if set_rows and not only_missing:
+        review = review_set if review_set is not None else prompts.confirm(
+            f"Review the {len(set_rows)} set variable{'s' if len(set_rows) != 1 else ''} too?", False)
+
+    notes = []
+
+    def ask_value(var, proposal):
+        desc = descriptions.get(var.name)
+        if desc and desc.hint:
+            prompts.say(f"  {desc.hint}")
+        if proposal.note:
+            prompts.say(f"  {proposal.note}")
+        if proposal.secret:
+            if proposal.value:
+                answer = prompts.ask_hidden(f"{var.name} [{proposal.shown}] (hidden; Enter accepts)")
+            else:
+                answer = prompts.ask_hidden(f"{var.name} (hidden; Enter skips)")
+            return answer or proposal.value or ""
+        question = var.name if proposal.value else f"{var.name} (Enter skips)"
+        return prompts.ask(question, default=proposal.value or "")
+
+    def store_value(var, value, secret):
+        ok, reason = writer(ctx, app, env, var.name, value, secret)
+        if not ok:
+            prompts.say(f"  Not stored: {reason}")
+            return False
+        desc = descriptions.get(var.name)
+        if desc and desc.print == "sha256":
+            prompts.say(f"  {var.name}'s SHA-256: {hashlib.sha256(value.encode()).hexdigest()}")
+        if desc and desc.hint:
+            notes.append(f"{var.name}: {desc.hint}")
+        return True
+
+    for var in walked:
+        row = rows[var.name]
+        if row.state == "set":
+            if not review:
+                continue
+            if not prompts.confirm(f"{var.name} is set ({row.origin}): {row.shown}. Replace it?", False):
+                continue
+            proposal = proposal_for(var)
+            while True:
+                value = ask_value(var, proposal)
+                if not value:
+                    break
+                secret = proposal.secret or row.secret
+                new_shown = v.mask(value) if secret else value
+                question = f"Replace {row.shown} with {new_shown} in {app}@{env}?"
+                if row.origin != "app@env":
+                    question += (f" It comes from {_origin_text(row.origin, app, env)}; the new value overrides it in "
+                                 f"{env} only.")
+                if not prompts.confirm(question, False):
+                    break
+                if store_value(var, value, secret):
+                    break
+                proposal = Proposal(None, proposal.secret, "")
+            continue
+        proposal = proposals.get(var.name) or proposal_for(var)
+        while True:
+            value = ask_value(var, proposal)
+            if not value or store_value(var, value, proposal.secret):
+                break
+            proposal = Proposal(None, proposal.secret, "")
+
+    with ctx.store() as store:
+        final = status(ctx, app, env, store, var_list)
+    missing = [row.var.name for row in final if row.var.required and row.state != "set"]
+    prompts.say("")
+    if missing:
+        prompts.say(f"Still missing in {app}@{env}: {', '.join(missing)}")
+        for name in missing:
+            desc = descriptions.get(name)
+            if desc and desc.hint:
+                prompts.say(f"  {name}: {desc.hint}")
+    else:
+        prompts.say(f"Every required variable of {app} in {env} is set.")
+    for note in notes:
+        prompts.say(f"  {note}")
+    prompts.say(f"Deploy to apply them: ygg deploy {env} {app} (or run its Jenkins job).")
+    return len(missing)

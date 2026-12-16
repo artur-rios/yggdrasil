@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from yggcli import context, setup  # noqa: E402
@@ -212,6 +213,201 @@ class ProposalTests(Scratch):
         found = self.propose("SOME_PASSWORD", default="a-long-default-value")
         self.assertTrue(found.secret)
         self.assertNotIn("a-long-default-value", found.shown)
+
+
+class Scripted:
+    """Prompts driven by a list of answers, in order: strings for ask and ask_hidden, booleans for confirm.
+    It records everything said and asked, in order, as (kind, text)."""
+
+    def __init__(self, *answers, interrupt_at=None):
+        self.answers, self.log, self.interrupt_at, self.asked = list(answers), [], interrupt_at, 0
+
+    def _next(self, kind, text):
+        self.log.append((kind, text))
+        self.asked += 1
+        if self.interrupt_at == self.asked:
+            raise KeyboardInterrupt
+        if not self.answers:
+            raise AssertionError(f"no answer left for {kind}: {text}")
+        return self.answers.pop(0)
+
+    def say(self, text):
+        self.log.append(("say", text))
+
+    def ask(self, question, default=""):
+        answer = self._next("ask", question)
+        return answer if answer else default
+
+    def ask_hidden(self, question):
+        return self._next("ask_hidden", question)
+
+    def confirm(self, question, default=False):
+        return self._next("confirm", question)
+
+    def text(self):
+        return "\n".join(text for _, text in self.log)
+
+
+class Recorder:
+    """A writer that records each call and then writes through the real setup.write."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, ctx, app, env, key, value, secret):
+        self.calls.append((key, value, secret))
+        return setup.write(ctx, app, env, key, value, secret)
+
+
+class WalkTests(Scratch):
+    """moneta-ui in homologation: two required variables, UI_HOST and MONETA_API_URL, and a description
+    written per test (the stacks' own description, when one exists, is replaced by a scratch one)."""
+
+    def setUp(self):
+        super().setUp()
+        self.description = self.dir / "moneta-ui.vars.yml"
+        self.describe("variables:\n  UI_HOST:\n    value: '{host}'\n"
+                      "  MONETA_API_URL:\n    value: https://{host:moneta-api}\n")
+        patcher = unittest.mock.patch.object(setup, "description_path", lambda ctx, app: self.description)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.writer = Recorder()
+
+    def describe(self, text):
+        self.description.write_text(text)
+
+    def set(self, scope, key, value, secret=None):
+        with self.v.Store.open(self.dir) as store:
+            store.set(scope, key, value, secret, "set")
+
+    def get(self, key, scope="app:moneta-ui@homologation"):
+        with self.v.Store.open(self.dir, readonly=True) as store:
+            return store.get(scope, key)
+
+    def walk(self, prompts, app="moneta-ui", **kwargs):
+        return setup.walk(self.ctx, app, "homologation", prompts, writer=self.writer, **kwargs)
+
+    def test_given_set_and_missing_variables_when_walked_then_the_summary_lists_both_before_any_question(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "moneta-hml.test.example.com")
+        prompts = Scripted(False, "")
+        self.walk(prompts)
+        kinds = [kind for kind, _ in prompts.log]
+        first_question = min(kinds.index(kind) for kind in ("ask", "confirm") if kind in kinds)
+        summary = "\n".join(text for kind, text in prompts.log[:first_question] if kind == "say")
+        self.assertIn("1 of 2 required variables set", summary)
+        self.assertIn("UI_HOST", summary)
+        self.assertIn("MONETA_API_URL", summary)
+
+    def test_given_a_proposal_when_enter_is_pressed_then_it_is_stored(self):
+        missing = self.walk(Scripted("", ""))
+        self.assertEqual(missing, 0)
+        self.assertEqual(self.get("UI_HOST")[0], "moneta-hml.test.example.com")
+        self.assertEqual(self.get("MONETA_API_URL")[0], "https://moneta-api-hml.test.example.com")
+
+    def test_given_a_generated_proposal_when_enter_is_pressed_then_it_is_stored_as_secret_and_never_shown(self):
+        self.describe("variables:\n  UI_HOST:\n    generate: hex:16\n  MONETA_API_URL:\n    value: https://x.test\n")
+        prompts = Scripted("", "")
+        self.walk(prompts)
+        value, secret = self.get("UI_HOST")
+        self.assertRegex(value, r"^[0-9a-f]{32}$")
+        self.assertTrue(secret)
+        self.assertNotIn(value, prompts.text())
+
+    def test_given_a_missing_variable_without_proposal_when_left_empty_then_it_is_skipped_and_reported_missing(self):
+        self.describe("variables:\n  UI_HOST:\n    hint: Ask the owner.\n")
+        prompts = Scripted("", "")
+        missing = self.walk(prompts)
+        self.assertGreaterEqual(missing, 1)
+        self.assertIsNone(self.get("UI_HOST"))
+        self.assertIn("Ask the owner.", prompts.text())
+        self.assertIn("UI_HOST", prompts.log[-1][1] + prompts.text().split("Still missing")[-1])
+
+    def test_given_a_set_variable_and_review_declined_when_walked_then_it_is_not_touched(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "kept.test")
+        self.walk(Scripted(False, ""))
+        self.assertEqual(self.get("UI_HOST")[0], "kept.test")
+        self.assertNotIn("UI_HOST", [call[0] for call in self.writer.calls])
+
+    def test_given_a_set_variable_when_replacement_is_confirmed_then_old_and_new_were_shown_masked_and_it_is_stored(self):
+        self.describe("variables:\n  UI_HOST:\n    secret: true\n  MONETA_API_URL:\n    value: https://x.test\n")
+        self.set("app:moneta-ui@homologation", "UI_HOST", "old-secret-value-07", True)
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        # Review: yes; replace UI_HOST: yes; its new value (hidden); confirm: yes; MONETA_API_URL: keep.
+        prompts = Scripted(True, True, "new-secret-value-3a", True, False)
+        self.walk(prompts)
+        self.assertEqual(self.get("UI_HOST")[0], "new-secret-value-3a")
+        confirmation = [text for kind, text in prompts.log if kind == "confirm"][2]
+        self.assertIn(self.v.mask("old-secret-value-07"), confirmation)
+        self.assertIn(self.v.mask("new-secret-value-3a"), confirmation)
+        self.assertNotIn("old-secret-value-07", prompts.text())
+        self.assertNotIn("new-secret-value-3a", prompts.text())
+
+    def test_given_a_set_variable_when_replacement_is_refused_then_the_old_value_stays(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "kept.test")
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        self.walk(Scripted(True, True, "other.test", False, False))
+        self.assertEqual(self.get("UI_HOST")[0], "kept.test")
+
+    def test_given_a_value_from_a_shared_layer_when_replaced_then_the_confirmation_says_it_overrides_only_this_environment(self):
+        self.set("app:moneta-ui", "UI_HOST", "shared.test")
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        prompts = Scripted(True, True, "mine.test", True, False)
+        self.walk(prompts)
+        confirmation = [text for kind, text in prompts.log if kind == "confirm"][2]
+        self.assertIn("every environment", confirmation)
+        self.assertEqual(self.get("UI_HOST")[0], "mine.test")
+        self.assertEqual(self.get("UI_HOST", scope="app:moneta-ui")[0], "shared.test")
+
+    def test_given_any_write_when_walked_then_no_value_is_in_the_subprocess_arguments(self):
+        self.describe("variables:\n  UI_HOST:\n    generate: hex:16\n")
+        import subprocess as sp
+        real = sp.run
+        seen = []
+
+        def spy(args, *rest, **kwargs):
+            seen.append((list(args), kwargs.get("input")))
+            return real(args, *rest, **kwargs)
+
+        with unittest.mock.patch.object(setup.subprocess, "run", spy):
+            self.walk(Scripted("", "typed-value.test"))
+        self.assertEqual(len(seen), 2)
+        for (args, stdin), (key, value, _) in zip(seen, self.writer.calls):
+            self.assertNotIn(value, " ".join(map(str, args)))
+            self.assertEqual(stdin, value + "\n")
+            self.assertIn(f"{key}=-", args)
+
+    def test_given_a_value_the_store_refuses_when_walked_then_the_reason_is_shown_and_it_is_asked_again(self):
+        self.describe("variables:\n  UI_HOST:\n    hint: type it\n")
+        prompts = Scripted("bad\nvalue", "good.test", "")
+        self.walk(prompts)
+        self.assertEqual(self.get("UI_HOST")[0], "good.test")
+        self.assertIn("line break", prompts.text())
+
+    def test_given_print_sha256_when_stored_then_the_digest_is_printed(self):
+        import hashlib
+        self.describe("variables:\n  UI_HOST:\n    generate: hex:32\n    print: sha256\n")
+        prompts = Scripted("", "")
+        self.walk(prompts)
+        digest = hashlib.sha256(self.get("UI_HOST")[0].encode()).hexdigest()
+        self.assertIn(digest, prompts.text())
+
+    def test_given_ctrl_c_mid_walk_when_interrupted_then_earlier_writes_stay(self):
+        prompts = Scripted("", interrupt_at=2)
+        with self.assertRaises(KeyboardInterrupt):
+            self.walk(prompts)
+        self.assertEqual(self.get("UI_HOST")[0], "moneta-hml.test.example.com")
+
+    def test_given_only_missing_when_walked_then_set_variables_are_not_offered(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "kept.test")
+        prompts = Scripted("")
+        self.walk(prompts, only_missing=True)
+        self.assertFalse([text for kind, text in prompts.log if kind == "confirm"])
+        self.assertEqual(self.get("UI_HOST")[0], "kept.test")
+
+    def test_given_a_set_and_complete_pair_when_walked_then_it_ends_with_the_deploy_command(self):
+        prompts = Scripted("", "")
+        self.walk(prompts)
+        self.assertIn("ygg deploy homologation moneta-ui", prompts.text())
 
 
 if __name__ == "__main__":
