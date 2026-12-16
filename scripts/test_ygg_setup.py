@@ -75,6 +75,10 @@ class VariableListTests(Scratch):
         self.assertEqual(listed.missing_checkout, self.apps / "heimdall-api")
         self.assertIn("PUBLIC_HOST", [var.name for var in listed.variables])
 
+    def test_given_a_static_site_when_listed_then_the_variables_deploy_sh_sets_are_left_out(self):
+        names = {var.name for var in setup.stack_variables(self.ctx, "heimdall-docs", "production").variables}
+        self.assertFalse(names & {"YGG_PUBLIC_HOST", "YGG_PUBLIC_PATH", "YGG_APEX_HOST", "GIT_COMMIT"}, names)
+
     def test_given_moneta_api_when_its_public_host_is_asked_then_it_has_the_suffix_and_domain(self):
         self.assertEqual(setup.public_host(self.ctx, "moneta-api", "homologation"), "moneta-api-hml.test.example.com")
         self.assertEqual(setup.public_host(self.ctx, "moneta-api", "production"), "moneta-api.test.example.com")
@@ -132,6 +136,10 @@ class DescriptionTests(Scratch):
     def test_given_an_unknown_print_or_ask_when_loaded_then_it_is_refused(self):
         self.assertRefused("variables:\n  MONETA_HERMES_API_KEY:\n    print: md5\n", "MONETA_HERMES_API_KEY")
         self.assertRefused("variables:\n  MONETA_HERMES_API_KEY:\n    ask: always\n", "MONETA_HERMES_API_KEY")
+
+    def test_given_generate_with_secret_false_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  MONETA_SECRETS_KEY:\n    generate: hex:16\n    secret: false\n",
+                           "MONETA_SECRETS_KEY")
 
     def test_given_no_file_when_loaded_then_it_is_empty(self):
         listed = setup.stack_variables(self.ctx, "moneta-docs", "homologation")
@@ -192,6 +200,19 @@ class ProposalTests(Scratch):
         found = self.propose("MONETA_HEIMDALL_TOKEN_ISSUER", value="${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_ISSUER}")
         self.assertIsNone(found.value)
         self.assertIn("heimdall-api has no HEIMDALL_AUTH_TOKEN_ISSUER in homologation", found.note)
+
+    def test_given_a_reference_whose_target_is_empty_when_proposed_then_nothing_is_proposed(self):
+        with self.v.Store.open(self.dir) as store:
+            store.set("app:heimdall-api@homologation", "HEIMDALL_AUTH_TOKEN_ISSUER", "", None, "set")
+        found = self.propose("MONETA_HEIMDALL_TOKEN_ISSUER", value="${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_ISSUER}")
+        self.assertIsNone(found.value)
+        self.assertIn("HEIMDALL_AUTH_TOKEN_ISSUER", found.note)
+
+    def test_given_an_optional_variable_with_only_a_compose_default_when_proposed_then_nothing_is_proposed(self):
+        var = setup.Var("MONETA_RUN_MIGRATIONS", False, "true", ("stacks/moneta-api.yml",))
+        found = setup.propose(self.ctx, "moneta-api", "homologation", var, None, self.layered)
+        self.assertIsNone(found.value)
+        self.assertIn("true", found.note)
 
     def test_given_no_domain_when_a_host_is_proposed_then_nothing_is_proposed_and_the_note_says_why(self):
         with self.v.Store.open(self.dir) as store:
@@ -400,6 +421,34 @@ class WalkTests(WalkFixture):
             self.walk(prompts)
         self.assertEqual(self.get("UI_HOST")[0], "moneta-hml.test.example.com")
 
+    def test_given_a_set_variable_described_by_a_reference_when_replaced_then_the_reference_is_stored(self):
+        reference = "${ref:moneta-api:PUBLIC_HOST}"
+        self.describe(f"variables:\n  UI_HOST:\n    value: '{reference}'\n")
+        self.set("app:moneta-api@homologation", "PUBLIC_HOST", "moneta-api-hml.test.example.com")
+        self.set("app:moneta-ui@homologation", "UI_HOST", "old.test")
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        self.walk(Scripted(True, True, "", True, False))
+        self.assertEqual(self.get("UI_HOST")[0], reference)
+
+    def test_given_a_set_variable_described_as_generated_when_replaced_then_nothing_is_generated_for_it(self):
+        self.describe("variables:\n  UI_HOST:\n    generate: hex:16\n")
+        self.set("app:moneta-ui@homologation", "UI_HOST", "old-generated-value", True)
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        # Review: yes; replace UI_HOST: yes; Enter (no proposal: skip); MONETA_API_URL: keep.
+        prompts = Scripted(True, True, "", False)
+        self.walk(prompts)
+        self.assertEqual(self.get("UI_HOST")[0], "old-generated-value")
+        self.assertNotIn("(generated)", "\n".join(text for kind, text in prompts.log if kind == "ask_hidden"))
+
+    def test_given_a_value_stored_as_secret_when_replaced_then_the_new_one_is_typed_hidden(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "old-hidden-value", True)
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        prompts = Scripted(True, True, "new-hidden-value-1", True, False)
+        self.walk(prompts)
+        self.assertEqual(self.get("UI_HOST")[0], "new-hidden-value-1")
+        self.assertIn("ask_hidden", [kind for kind, _ in prompts.log])
+        self.assertNotIn("new-hidden-value-1", prompts.text())
+
     def test_given_only_missing_when_walked_then_set_variables_are_not_offered(self):
         self.set("app:moneta-ui@homologation", "UI_HOST", "kept.test")
         prompts = Scripted("")
@@ -487,6 +536,26 @@ class CommandTests(WalkFixture):
         code, out, _ = self.run_setup("moneta-ui", "homologation", "", "", interactive=True)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.get("UI_HOST")[0], "moneta-hml.test.example.com")
+
+    def test_given_a_store_this_user_cannot_open_when_setup_then_it_exits_2_with_the_reason(self):
+        import cryptography.fernet as fernet
+        (self.dir / "vars.key").write_bytes(fernet.Fernet.generate_key())
+        code, _, err = self.run_setup(check=True, application="moneta-ui")
+        self.assertEqual(code, 2)
+        self.assertIn("ygg setup:", err)
+
+    def test_given_end_of_input_at_a_question_when_setup_then_it_stops_like_ctrl_c(self):
+        import contextlib
+        import io
+
+        class Closed(Scripted):
+            def ask(self, question, default=""):
+                raise EOFError
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = setup.run(self.ctx, self.args(application="moneta-ui", environment="homologation"),
+                             prompts=Closed(), interactive=True)
+        self.assertEqual(code, 130)
 
     def test_given_interrupt_when_setup_then_it_exits_130_without_traceback(self):
         import contextlib

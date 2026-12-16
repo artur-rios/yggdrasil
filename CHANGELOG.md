@@ -20,11 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- **An API's variables no longer include `PGDATA`.** `ygg add` and `ygg config` read the proxy overlays'
-  escaped `$${PGDATA%/*}` as a variable, so each API's variables created from its stack files held an empty
-  `PGDATA`. They now take their list from the same code as `ygg setup`, which also reads an application's own
-  `docker-compose.yml` from its checkout, as `deploy.sh` does. **Upgrading:** an empty `PGDATA` already stored
-  is harmless; remove it with `ygg vars unset <application>@<environment> PGDATA` if you like.
+- **Variables created from the stack files no longer include ones that aren't the application's.** `ygg add`
+  and `ygg config` read the proxy overlays' escaped `PGDATA` expansion as a variable `PGDATA`, and stored the
+  sites' `YGG_PUBLIC_HOST`, `YGG_PUBLIC_PATH`, `YGG_APEX_HOST` and `GIT_COMMIT`, which `deploy.sh` sets itself,
+  as empty values. They now take their list from the same code as `ygg setup`, which also reads an
+  application's own `docker-compose.yml` from its checkout, as `deploy.sh` does. **Upgrading:** those empty
+  values are harmless; remove them with `ygg vars unset <application>@<environment> <KEY>` if you like.
 
 ## [0.21.4] - 2026-12-13
 

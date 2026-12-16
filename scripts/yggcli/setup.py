@@ -21,8 +21,10 @@ class SetupError(Exception):
     """A description file, a pair or a store `ygg setup` can't work with; the message says which."""
 
 
-# Set by scripts/deploy.sh itself: never asked for (host.sh's DEPLOY_VARIABLES).
-DEPLOY_VARIABLES = frozenset({"APP_DIR", "APP_ENV_FILE", "IMAGE_TAG", "API_IMAGE_TAG", "YGG_ENVIRONMENT"})
+# Set by scripts/deploy.sh itself, whatever the env file says: never asked for (deploy.sh exports them,
+# and its reads_own_variables lists them).
+DEPLOY_VARIABLES = frozenset({"APP_DIR", "APP_ENV_FILE", "IMAGE_TAG", "API_IMAGE_TAG", "YGG_ENVIRONMENT",
+                              "YGG_PUBLIC_HOST", "YGG_PUBLIC_PATH", "YGG_APEX_HOST", "GIT_COMMIT"})
 
 # ${NAME}, ${NAME:-default}, ${NAME:?message}; not after another `$` (the escape).
 READ = re.compile(r"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([-?])([^}]*))?\}")
@@ -197,6 +199,8 @@ def load_description(ctx, app, var_list, path=None):
                 refuse("generate takes 16 to 128 bytes")
         if "secret" in fields and not isinstance(fields["secret"], bool):
             refuse("secret is true or false")
+        if fields.get("secret") is False and (generate is not None or "{generate:" in "".join(map(str, texts))):
+            refuse("a generated value is always secret: leave secret out")
         if fields.get("print") not in (None, "sha256"):
             refuse("print takes only sha256")
         if fields.get("ask") not in (None, "optional"):
@@ -285,6 +289,8 @@ def propose(ctx, app, env, var, desc, layered):
         template = desc.value
     elif var.name == "PUBLIC_HOST":
         template = "{host}"
+    elif var.default and not var.required:
+        return none(f"Compose's default, {var.default}, applies while it is unset")
     elif var.default:
         shown = v.mask(var.default) if name_secret else var.default
         return Proposal(var.default, name_secret, shown)
@@ -295,7 +301,7 @@ def propose(ctx, app, env, var, desc, layered):
     if reference:
         target_app, target_key = reference[1], reference[2]
         target = layered(target_app, env).get(target_key)
-        if target is None:
+        if target is None or not target[0]:
             return none(f"{target_app} has no {target_key} in {env}: set it there, or type the value")
         if v.REFERENCE.match(target[0]):
             return none(f"{target_app}'s {target_key} in {env} is itself a reference")
@@ -409,7 +415,11 @@ def walk(ctx, app, env, prompts, *, review_set=None, include_optional=False, onl
     walked = _walked(var_list, descriptions, include_optional)
     with ctx.store() as store:
         rows = {row.var.name: row for row in status(ctx, app, env, store, var_list)}
-        layered = store.layered
+
+        def layered(application, environment):
+            # A store of its own each time: proposals are also made after this block has closed it.
+            with ctx.store() as fresh:
+                return fresh.layered(application, environment)
 
         def proposal_for(var):
             return propose(ctx, app, env, var, descriptions.get(var.name), layered)
@@ -474,11 +484,15 @@ def walk(ctx, app, env, prompts, *, review_set=None, include_optional=False, onl
             if not prompts.confirm(f"{var.name} is set ({row.origin}): {row.shown}. Replace it?", False):
                 continue
             proposal = proposal_for(var)
+            if proposal.shown == "(generated)":
+                # A new key or password replacing one in use loses what it protects: never proposed.
+                proposal = Proposal(None, True, "", "type the new value, or press Enter to keep the current one")
+            proposal = dataclasses.replace(proposal, secret=proposal.secret or row.secret)
             while True:
                 value = ask_value(var, proposal)
                 if not value:
                     break
-                secret = proposal.secret or row.secret
+                secret = proposal.secret
                 new_shown = v.mask(value) if secret else value
                 question = f"Replace {row.shown} with {new_shown} in {app}@{env}?"
                 if row.origin != "app@env":
@@ -599,6 +613,9 @@ def run(ctx, args, prompts=None, interactive=None):
         env = args.environment or _choose(prompts, "Environment", [env for a, env in pairs if a == app])
         missing = walk(ctx, app, env, prompts, include_optional=args.all)
         return 1 if missing else 0
-    except SetupError as error:
+    except (SetupError, context.vars_module().VarsError) as error:
         print(f"ygg setup: {error}", file=sys.stderr)
         return 2
+    except EOFError:
+        print(file=sys.stderr)
+        return 130
