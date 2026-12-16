@@ -513,3 +513,92 @@ def walk(ctx, app, env, prompts, *, review_set=None, include_optional=False, onl
         prompts.say(f"  {note}")
     prompts.say(f"Deploy to apply them: ygg deploy {env} {app} (or run its Jenkins job).")
     return len(missing)
+
+
+# ---- The command ---------------------------------------------------------------------------------
+
+def check(ctx, app=None, env=None):
+    """[(app, env, var_list, rows)] for every pair of this host (or the one named) whose list is
+    incomplete or that has a required variable not set, or any broken reference."""
+    found = []
+    apps = [app] if app else ctx.host_applications()
+    with ctx.store() as store:
+        for application in apps:
+            for environment in ([env] if env else ctx.app_host_environments(application)):
+                var_list = stack_variables(ctx, application, environment)
+                rows = status(ctx, application, environment, store, var_list)
+                gaps = [row for row in rows if row.state == "broken" or (row.var.required and row.state != "set")]
+                if gaps or not var_list.complete:
+                    found.append((application, environment, var_list, gaps))
+    return found
+
+
+def _report(prompts, gaps, checked):
+    for app, env, var_list, rows in gaps:
+        if not var_list.complete:
+            prompts.say(f"{app} in {env}: unknown: no checkout at {var_list.missing_checkout}, so its own "
+                        "variables can't be listed")
+        if rows:
+            prompts.say(f"{app} in {env}: {len(rows)} variable{'s' if len(rows) != 1 else ''} missing or broken")
+            prompts.say("  " + ", ".join(row.var.name for row in rows))
+    complete = sorted({app for app, _ in checked} - {app for app, _, _, _ in gaps})
+    if complete:
+        prompts.say(f"{', '.join(complete)}: every required variable set.")
+
+
+def _pairs(ctx):
+    return [(app, env) for app in ctx.host_applications() for env in ctx.app_host_environments(app)]
+
+
+def _choose(prompts, question, options):
+    while True:
+        answer = prompts.ask(f"{question} ({', '.join(options)})")
+        if answer in options:
+            return answer
+        if not answer:
+            raise SetupError("nothing chosen")
+        prompts.say(f"  '{answer}' is not one of them")
+
+
+def run(ctx, args, prompts=None, interactive=None):
+    """`ygg setup` and `ygg setup --check`. Exit status: 0 nothing missing, 1 something still is, 2 a
+    usage error, no terminal (setup) or no store."""
+    prompts = prompts or Prompts()
+    interactive = sys.stdin.isatty() and sys.stdout.isatty() if interactive is None else interactive
+    if not ctx.has_store():
+        print(f"ygg setup: no variables store here ({ctx.secrets}/vars.db): create it with ygg vars init "
+              "(docs/variables.md)", file=sys.stderr)
+        return 2
+    pairs = _pairs(ctx)
+    try:
+        if args.application and args.environment and (args.application, args.environment) not in pairs:
+            raise SetupError(f"{args.application} in {args.environment} isn't deployed on this host. Its pairs: "
+                             + ("; ".join(f"{app} in {env}" for app, env in pairs) or "none"))
+        if args.application and args.application not in {app for app, _ in pairs}:
+            raise SetupError(f"{args.application} isn't deployed on this host: one of "
+                             + ", ".join(sorted({app for app, _ in pairs})))
+        if args.check:
+            checked = [(app, env) for app, env in pairs
+                       if (not args.application or app == args.application)
+                       and (not args.environment or env == args.environment)]
+            gaps = check(ctx, args.application, args.environment)
+            _report(prompts, gaps, checked)
+            if not gaps:
+                return 0
+            if not interactive or not prompts.confirm("Configure the missing ones now?", True):
+                return 1
+            for app, env, _, _ in gaps:
+                prompts.say("")
+                walk(ctx, app, env, prompts, only_missing=True, include_optional=args.all)
+            return 1 if check(ctx, args.application, args.environment) else 0
+        if not interactive:
+            print("ygg setup asks questions: run it in a terminal, or use ygg setup --check to report what is "
+                  "missing", file=sys.stderr)
+            return 2
+        app = args.application or _choose(prompts, "Application", sorted({app for app, _ in pairs}))
+        env = args.environment or _choose(prompts, "Environment", [env for a, env in pairs if a == app])
+        missing = walk(ctx, app, env, prompts, include_optional=args.all)
+        return 1 if missing else 0
+    except SetupError as error:
+        print(f"ygg setup: {error}", file=sys.stderr)
+        return 2

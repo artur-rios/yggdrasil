@@ -259,7 +259,7 @@ class Recorder:
         return setup.write(ctx, app, env, key, value, secret)
 
 
-class WalkTests(Scratch):
+class WalkFixture(Scratch):
     """moneta-ui in homologation: two required variables, UI_HOST and MONETA_API_URL, and a description
     written per test (the stacks' own description, when one exists, is replaced by a scratch one)."""
 
@@ -286,6 +286,9 @@ class WalkTests(Scratch):
 
     def walk(self, prompts, app="moneta-ui", **kwargs):
         return setup.walk(self.ctx, app, "homologation", prompts, writer=self.writer, **kwargs)
+
+
+class WalkTests(WalkFixture):
 
     def test_given_set_and_missing_variables_when_walked_then_the_summary_lists_both_before_any_question(self):
         self.set("app:moneta-ui@homologation", "UI_HOST", "moneta-hml.test.example.com")
@@ -408,6 +411,96 @@ class WalkTests(Scratch):
         prompts = Scripted("", "")
         self.walk(prompts)
         self.assertIn("ygg deploy homologation moneta-ui", prompts.text())
+
+
+class CommandTests(WalkFixture):
+    def args(self, application=None, environment=None, check=False, all=False):
+        import argparse
+        return argparse.Namespace(application=application, environment=environment, check=check, all=all)
+
+    def run_setup(self, *answers, interactive=False, ctx=None, **kwargs):
+        import contextlib
+        import io
+        prompts = Scripted(*answers)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = setup.run(ctx or self.ctx, self.args(**kwargs), prompts=prompts, interactive=interactive)
+        return code, prompts.text() + out.getvalue(), err.getvalue()
+
+    def set_moneta_ui(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "moneta-hml.test.example.com")
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://moneta-api-hml.test.example.com")
+
+    def test_given_no_terminal_when_setup_then_it_exits_2_and_points_to_check(self):
+        code, _, err = self.run_setup(application="moneta-ui", environment="homologation")
+        self.assertEqual(code, 2)
+        self.assertIn("ygg setup --check", err)
+
+    def test_given_no_store_when_setup_or_check_then_it_exits_2_and_says_vars_init(self):
+        bare = context.Context(environ={"YGG_SECRETS_DIR": str(self.dir / "none"), "YGG_APPS_DIR": str(self.apps)})
+        for check in (False, True):
+            code, _, err = self.run_setup(ctx=bare, interactive=True, check=check, application="moneta-ui",
+                                          environment="homologation")
+            self.assertEqual(code, 2)
+            self.assertIn("ygg vars init", err)
+
+    def test_given_an_application_not_on_this_host_when_setup_then_it_exits_2_and_lists_the_pairs(self):
+        with self.v.Store.open(self.dir) as store:
+            store.set("platform", "ENVIRONMENTS", "production", None, "set")
+        code, _, err = self.run_setup(interactive=True, application="moneta-ui", environment="homologation")
+        self.assertEqual(code, 2)
+        self.assertIn("moneta-ui in production", err)
+        code, _, err = self.run_setup(interactive=True, application="nope", environment="production")
+        self.assertEqual(code, 2)
+
+    def test_given_missing_variables_when_check_without_terminal_then_it_reports_them_and_exits_1(self):
+        code, out, _ = self.run_setup(check=True, application="moneta-ui")
+        self.assertEqual(code, 1)
+        self.assertIn("moneta-ui in homologation", out)
+        self.assertIn("UI_HOST", out)
+
+    def test_given_everything_set_when_check_then_it_exits_0(self):
+        self.set_moneta_ui()
+        code, out, _ = self.run_setup(check=True, application="moneta-ui", environment="homologation")
+        self.assertEqual(code, 0, out)
+
+    def test_given_an_incomplete_list_when_check_then_the_pair_is_reported_unknown_not_set(self):
+        code, out, _ = self.run_setup(check=True, application="heimdall-api", environment="homologation")
+        self.assertEqual(code, 1)
+        self.assertIn("unknown", out)
+        self.assertIn(str(self.apps / "heimdall-api"), out)
+
+    def test_given_gaps_and_a_yes_when_check_in_a_terminal_then_each_pair_is_walked_with_only_missing(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "kept.test")
+        # Configure now: yes; MONETA_API_URL: accept the proposal.
+        code, out, _ = self.run_setup(True, "", interactive=True, check=True, application="moneta-ui",
+                                      environment="homologation")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.get("UI_HOST")[0], "kept.test")
+        self.assertEqual(self.get("MONETA_API_URL")[0], "https://moneta-api-hml.test.example.com")
+
+    def test_given_setup_in_a_terminal_when_run_then_the_pair_is_walked_and_its_gaps_decide_the_status(self):
+        code, _, _ = self.run_setup("", "", interactive=True, application="moneta-ui", environment="homologation")
+        self.assertEqual(code, 0)
+
+    def test_given_no_arguments_in_a_terminal_when_setup_then_the_application_and_environment_are_asked(self):
+        code, out, _ = self.run_setup("moneta-ui", "homologation", "", "", interactive=True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.get("UI_HOST")[0], "moneta-hml.test.example.com")
+
+    def test_given_interrupt_when_setup_then_it_exits_130_without_traceback(self):
+        import contextlib
+        import io
+        from yggcli import main
+        err = io.StringIO()
+        with unittest.mock.patch.object(setup, "run", side_effect=KeyboardInterrupt), contextlib.redirect_stderr(err):
+            code = main.main(["setup", "moneta-ui", "homologation"])
+        self.assertEqual(code, 130)
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_given_the_setup_command_when_the_tree_is_built_then_it_sits_under_applications(self):
+        from yggcli import tree
+        self.assertEqual(tree.find(("setup",)).menu, "Applications")
 
 
 if __name__ == "__main__":

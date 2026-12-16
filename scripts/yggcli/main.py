@@ -151,6 +151,9 @@ def run(argv):
             from . import app
             return app.menu(ctx, start=(args.application, args.environment))
         host("config", *[word for word in (args.application, args.environment) if word])
+    if command == "setup":
+        from . import setup
+        return setup.run(ctx, args)
     if command == "deploy":
         host("deploy-app", args.environment, args.application, args.app_dir or "", args.version or "",
              *(["--leave-running"] if args.leave_running else []))
