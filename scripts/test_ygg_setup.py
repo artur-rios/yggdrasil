@@ -503,5 +503,36 @@ class CommandTests(WalkFixture):
         self.assertEqual(tree.find(("setup",)).menu, "Applications")
 
 
+class ShippedDescriptionTests(Scratch):
+    def test_given_the_shipped_descriptions_when_loaded_for_every_environment_then_they_are_valid_and_cover_every_required_variable(self):
+        for app in ("moneta-api", "moneta-ui"):
+            self.assertTrue(setup.description_path(self.ctx, app).is_file(), app)
+            for env in ("development", "homologation", "production"):
+                with self.subTest(app=app, env=env):
+                    listed = setup.stack_variables(self.ctx, app, env)
+                    described = setup.load_description(self.ctx, app, listed)
+                    uncovered = [var.name for var in listed.variables
+                                 if var.required and var.name != "PUBLIC_HOST" and var.name not in described
+                                 and not var.default]
+                    self.assertEqual(uncovered, [])
+
+    def test_given_moneta_api_in_production_when_proposed_then_hosts_and_generated_secrets_are_ready(self):
+        listed = setup.stack_variables(self.ctx, "moneta-api", "production")
+        described = setup.load_description(self.ctx, "moneta-api", listed)
+        by_name = {var.name: var for var in listed.variables}
+
+        def proposal(name):
+            return setup.propose(self.ctx, "moneta-api", "production", by_name[name], described.get(name),
+                                 lambda app, env: {})
+
+        self.assertEqual(proposal("MONETA_API_PUBLIC_URL").value, "https://moneta-api.test.example.com")
+        self.assertEqual(proposal("MONETA_CORS_ORIGINS").value, "https://moneta.test.example.com")
+        self.assertEqual(proposal("MONETA_HEIMDALL_BASE_URL").value, "http://heimdall-api.production:8080/")
+        self.assertEqual(proposal("MONETA_SECRETS_KEY").shown, "(generated)")
+        self.assertEqual(proposal("ASPNETCORE_ENVIRONMENT").value, "Production")
+        self.assertRegex(proposal("MONETA_DATA_CONNECTIONSTRING").value,
+                         r"^Host=db;Port=5432;Database=moneta;Username=moneta;Password=[0-9a-f]{48}$")
+
+
 if __name__ == "__main__":
     unittest.main()
