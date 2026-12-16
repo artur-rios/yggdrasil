@@ -421,7 +421,12 @@ class EdgeTests(unittest.TestCase):
         for stack in API_STACKS:
             with self.subTest(stack=stack):
                 db = yaml.load((STACKS / stack).read_text(), Loader=ComposeLoader)["services"]["db"]
-                self.assertEqual(db["environment"],
+                environment = dict(db["environment"])
+                # moneta-api's database also reads the API's connection string, to create its role on a new
+                # volume (test_moneta_db_role pins that); nothing else is handed to any of them.
+                if stack == "moneta-api.proxy.yml":
+                    environment.pop("MONETA_DATA_CONNECTIONSTRING")
+                self.assertEqual(environment,
                                  {"POSTGRES_PASSWORD": "${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in the env file}"})
                 # Over TCP: the socket answers during the image's first initialisation too.
                 self.assertEqual(db["healthcheck"]["test"],
