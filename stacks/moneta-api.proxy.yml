@@ -80,6 +80,12 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in the env file}
+      # Read only by moneta-db-init below, on a new volume, to create the API's role and database.
+      MONETA_DATA_CONNECTIONSTRING: ${MONETA_DATA_CONNECTIONSTRING:?set MONETA_DATA_CONNECTIONSTRING in the env file}
+    configs:
+      - source: moneta-db-init
+        target: /docker-entrypoint-initdb.d/10-moneta-role.sh
+        mode: 0555
     volumes:
       - db:/var/lib/postgresql
     logging:
@@ -96,6 +102,70 @@ services:
 
 volumes:
   db:
+
+configs:
+  # Run by PostgreSQL's image once, when it initialises an empty volume (an existing one never runs it): creates the
+  # role and the database MONETA_DATA_CONNECTIONSTRING names, so a new environment's first deploy needs no psql by
+  # hand. It reads Host, Database, Username and Password (keys in any case, `key=value` entries separated by `;`), and
+  # acts only when Host is db. Anything it can't use, it names in one log line and skips, and a failure leaves the
+  # database starting: the image never retries an init script, and the API's own error then says the role is
+  # missing. The password is never printed. Whether the image runs it or sources it, it ends without exiting, and
+  # nothing in it can stop the image's own entrypoint. ($$ is Compose's escaped dollar.)
+  moneta-db-init:
+    content: |
+      #!/bin/sh
+      moneta_db_init() {
+        # shellcheck disable=SC3043 # local: both shells the image runs it with, dash and bash, have it
+        local entry key value host="" database="" username="" password="" quoted=""
+        if [ -z "$${MONETA_DATA_CONNECTIONSTRING:-}" ]; then
+          echo "moneta-db-init: skipped: MONETA_DATA_CONNECTIONSTRING is empty"
+          return 0
+        fi
+        while IFS= read -r entry; do
+          case $$entry in *=*) ;; *) continue ;; esac
+          key=$$(printf '%s' "$${entry%%=*}" | tr -d ' \t' | tr '[:upper:]' '[:lower:]')
+          value=$$(printf '%s' "$${entry#*=}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$$//')
+          case $$value in \"*|\'*) quoted="$$quoted $$key" ;; esac
+          case $$key in
+            host) host=$$value ;;
+            database) database=$$value ;;
+            username) username=$$value ;;
+            password) password=$$value ;;
+          esac
+        done <<EOF
+      $$(printf '%s\n' "$$MONETA_DATA_CONNECTIONSTRING" | tr ';' '\n')
+      EOF
+        if [ -n "$$quoted" ]; then
+          echo "moneta-db-init: skipped: quoted values aren't read ($$quoted); create the role and the database by hand"
+          return 0
+        fi
+        if [ "$$host" != db ]; then
+          echo "moneta-db-init: skipped: the connection string's Host is '$$host', not db"
+          return 0
+        fi
+        for key in Database Username Password; do
+          case $$key in
+            Database) value=$$database ;;
+            Username) value=$$username ;;
+            Password) value=$$password ;;
+          esac
+          if [ -z "$$value" ]; then
+            echo "moneta-db-init: skipped: the connection string has no $$key"
+            return 0
+          fi
+        done
+        # psql's own variables quote the names and the password; its messages are not shown, since an error's
+        # context line would quote the statement, password included.
+        if printf '%s\n' 'CREATE ROLE :"u" LOGIN PASSWORD :'"'"'p'"'"';' 'CREATE DATABASE :"d" OWNER :"u";' \
+          | psql -v ON_ERROR_STOP=1 --no-psqlrc --quiet --username "$${POSTGRES_USER:-postgres}" --dbname postgres \
+              -v u="$$username" -v p="$$password" -v d="$$database" > /dev/null 2>&1; then
+          echo "moneta-db-init: created the role $$username and the database $$database"
+        else
+          echo "moneta-db-init: could not create the role $$username and the database $$database; create them by hand"
+        fi
+        return 0
+      }
+      moneta_db_init || true
 
 networks:
   edge:
