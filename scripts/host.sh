@@ -34,8 +34,6 @@ ID_PATTERN='^[a-z0-9]+(-[a-z0-9]+)*$'
 COMPOSE_MINIMUM=2.24.0
 # Distribution packages that clash with Docker's own (docs.docker.com/engine/install/ubuntu).
 CONFLICTING=(docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc)
-# Variables the stacks read that deploy.sh sets itself: never asked for in an env file.
-DEPLOY_VARIABLES='^(APP_DIR|APP_ENV_FILE|IMAGE_TAG|API_IMAGE_TAG|YGG_ENVIRONMENT)$'
 
 if [[ -t 1 ]]; then
   bold=$'\e[1m' dim=$'\e[2m' red=$'\e[31m' green=$'\e[32m' yellow=$'\e[33m' reset=$'\e[0m'
@@ -792,24 +790,14 @@ services:
 EOF
 }
 
-# The stack files deploy.sh would combine for this application in this environment.
-stack_files() {
-  local id=$1 environment=$2 mode
-  mode=$(catalog get "$id" "$environment" mode)
-  local file
-  for file in "$root/stacks/$id.yml" "$root/stacks/$id.$mode.yml" "$root/stacks/$id.$environment.yml"; do
-    [[ -f "$file" ]] && echo "$file"
-  done
-  return 0
-}
-
 # create_env_file <app> <environment>: the application's env file on this host, or its scope in the
-# variables store, with the variables its stack files read. The ones deploy.sh sets itself are left
-# out. The text is built in a private temporary file, removed whatever happens. Callers test its
-# status (errexit is off there), so every failure returns 1 itself.
+# variables store, with the variables its Compose files read (scripts/yggcli/setup.py lists them: the
+# ones deploy.sh sets itself are left out, and $${...} is no variable). The text is built in a
+# private temporary file, removed whatever happens. Callers test its status (errexit is off there),
+# so every failure returns 1 itself.
 create_env_file() {
   local id=$1 environment=$2 dir="$secrets/$2" file="$secrets/$2/$1.env"
-  local mode host suffix domain="" name default files resolved="" text
+  local mode host suffix domain="" name default files resolved="" text listed
   need_store
   if has_store; then resolved=$'\n'$(vars_py list "$id@$environment" --resolved --keys)$'\n'; fi
   if [[ ! -w "$secrets" ]]; then
@@ -819,11 +807,11 @@ create_env_file() {
   mode=$(catalog get "$id" "$environment" mode)
   suffix=$(catalog get "$id" "$environment" hostSuffix)
   host=$(app_field "$id" host)
-  mapfile -t files < <(stack_files "$id" "$environment")
   if [[ "$mode" == proxy && -n "$host" ]]; then
     domain=$(platform_value DOMAIN)
     [[ -n "$domain" && "$domain" != example.com ]] || ask domain "This host's DOMAIN ($(platform_source) doesn't say)" "example.com"
   fi
+  listed=$(python3 "$root/scripts/ygg.py" __stack-variables "$id" "$environment") || return 1
   has_store || [[ -d "$dir" ]] || install -d -m 2750 "$dir" || return 1
   text=$(mktemp) || return 1
   {
@@ -835,15 +823,12 @@ create_env_file() {
       say "# The host name Traefik routes to it: the catalog's host, with $environment's hostSuffix, under DOMAIN."
       say "PUBLIC_HOST=$host$suffix.$domain"
     fi
-    if ((${#files[@]})); then
-      while read -r name; do
-        [[ "$name" =~ $DEPLOY_VARIABLES || "$name" == PUBLIC_HOST || "$resolved" == *$'\n'"$name"$'\n'* ]] && continue
-        default=$(grep -ohE "[$][{]${name}:-[^}]*" "${files[@]}" | head -n1 | sed "s/^[$][{]${name}:-//")
-        say ""
-        say "# Read by $(grep -lE "[$][{]${name}[:}]" "${files[@]}" | sed "s|^$root/||" | paste -sd, -)"
-        say "$name=$default"
-      done < <(grep -ohE '[$][{][A-Za-z_][A-Za-z0-9_]*' "${files[@]}" | cut -c3- | sort -u)
-    fi
+    while IFS=$'\x1f' read -r name default files; do
+      [[ -z "$name" || "$name" == PUBLIC_HOST || "$resolved" == *$'\n'"$name"$'\n'* ]] && continue
+      say ""
+      say "# Read by $files"
+      say "$name=$default"
+    done <<<"$listed"
   } >"$text"
   if has_store; then
     if ! vars_py import "$id@$environment" "$text"; then

@@ -84,6 +84,16 @@ def run(argv):
     if argv[:1] == ["prompt"]:
         from . import prompt
         return prompt.main(argv[1:])
+    if argv[:1] == ["__stack-variables"]:
+        # host.sh's create_env_file: NAME, default and files, one variable per line, separated by the
+        # unit separator (\x1f): bash's read merges consecutive tabs, so an empty default would shift.
+        if len(argv) != 3:
+            print("usage: ygg.py __stack-variables <application> <environment>", file=sys.stderr)
+            return 2
+        from . import setup
+        for var in setup.stack_variables(context.Context(), argv[1], argv[2]).variables:
+            print("\x1f".join((var.name, var.default, ",".join(var.files))))
+        return 0
     if argv[:1] in (["-h"], ["--help"]):
         argv = ["help"]
     if argv[:1] == ["vars"]:
