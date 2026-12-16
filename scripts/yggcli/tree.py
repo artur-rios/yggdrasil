@@ -28,7 +28,8 @@ GROUP_SUMMARIES = {
 }
 # Where a command sits in the menu: the longest prefix of its path listed here.
 MENU = {("status",): "Status", ("config",): "Applications", ("deploy",): "Applications",
-        ("add",): "Applications", ("env",): "Environments", ("vars",): "Variables and secrets",
+        ("add",): "Applications", ("setup",): "Applications", ("env",): "Environments",
+        ("vars",): "Variables and secrets",
         ("platform",): "Platform", ("check",): "Host", ("install",): "Host", ("self-install",): "Host",
         ("agent",): "Host", ("cache",): "Host", ("backup",): "Host",
         ("catalog",): "Catalog", ("version",): "Help and version", ("help",): "Help and version",
@@ -42,6 +43,8 @@ SOURCE_BY_DEST = {"scope": "scope", "key": "key", "keys": "key", "assignments": 
 SOURCE_OVERRIDES = {
     ("config", "application"): "host-application",
     ("config", "environment"): "app-host-environment",
+    ("setup", "application"): "host-application",
+    ("setup", "environment"): "app-host-environment",
     ("deploy", "environment"): "host-environment",
     ("deploy", "application"): "app-of-environment",
     ("env", "start", "environment"): "host-environment",

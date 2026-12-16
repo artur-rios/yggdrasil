@@ -238,6 +238,18 @@ class VariablesStoreTests(EnvironmentTestCase):
             self.assertEqual(store.get("app:heimdall-api@homologation", "PUBLIC_HOST")[0],
                              "heimdall-api-hml.test.example.com")
         self.assertFalse((self.secrets / "homologation").exists())
+
+    def test_given_moneta_api_without_variables_when_configured_then_no_pgdata_is_stored(self):
+        self.use_store()
+        import vars as v
+        with v.Store.open(self.secrets) as store:
+            store.set("platform", "DOMAIN", "test.example.com", None, "set")
+        # Enter: create them from the stack files; 7: Back.
+        result = self.config("\n7\n", "moneta-api", "homologation")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with v.Store.open(self.secrets) as store:
+            self.assertIsNone(store.get("app:moneta-api@homologation", "PGDATA"))
+            self.assertEqual(store.get("app:moneta-api@homologation", "MONETA_SECRETS_KEY")[0], "")
         self.assertEqual(list(self.tmp.iterdir()), [])
 
     def test_given_variables_the_store_refuses_when_created_then_config_stops_and_says_nothing_was_stored(self):
