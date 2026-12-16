@@ -79,5 +79,63 @@ class VariableListTests(Scratch):
         self.assertEqual(setup.public_host(self.ctx, "moneta-api", "production"), "moneta-api.test.example.com")
 
 
+class DescriptionTests(Scratch):
+    def load(self, text, app="moneta-api", complete=True):
+        path = self.compose("described.vars.yml", text)
+        listed = setup.stack_variables(self.ctx, app, "homologation")
+        listed.complete = complete
+        return setup.load_description(self.ctx, app, listed, path=path)
+
+    def assertRefused(self, text, entry, **kwargs):
+        with self.assertRaises(setup.SetupError) as raised:
+            self.load(text, **kwargs)
+        self.assertIn("described.vars.yml", str(raised.exception))
+        self.assertIn(entry, str(raised.exception))
+
+    def test_given_a_valid_entry_when_loaded_then_its_fields_are_read(self):
+        found = self.load("variables:\n  MONETA_SECRETS_KEY:\n    generate: base64:32\n    hint: Keep it.\n"
+                          "  MONETA_CORS_ORIGINS:\n    value: https://{host:moneta-ui}\n    ask: optional\n")
+        self.assertEqual(found["MONETA_SECRETS_KEY"].generate, "base64:32")
+        self.assertEqual(found["MONETA_SECRETS_KEY"].hint, "Keep it.")
+        self.assertTrue(found["MONETA_CORS_ORIGINS"].ask_optional)
+
+    def test_given_an_unknown_field_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  MONETA_SECRETS_KEY:\n    size: 32\n", "MONETA_SECRETS_KEY")
+
+    def test_given_a_variable_the_stacks_do_not_read_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  NOT_READ:\n    value: x\n", "NOT_READ")
+
+    def test_given_an_incomplete_list_when_an_unlisted_variable_is_described_then_it_is_accepted(self):
+        found = self.load("variables:\n  NOT_READ:\n    value: x\n", app="heimdall-api", complete=False)
+        self.assertIn("NOT_READ", found)
+
+    def test_given_generate_and_value_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  MONETA_SECRETS_KEY:\n    generate: hex:16\n    value: x\n", "MONETA_SECRETS_KEY")
+
+    def test_given_an_unknown_placeholder_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  MONETA_API_PUBLIC_URL:\n    value: https://{port}\n", "MONETA_API_PUBLIC_URL")
+
+    def test_given_generate_bytes_out_of_range_when_loaded_then_it_is_refused(self):
+        for size in (8, 129):
+            with self.subTest(size=size):
+                self.assertRefused(f"variables:\n  MONETA_SECRETS_KEY:\n    generate: hex:{size}\n", "MONETA_SECRETS_KEY")
+
+    def test_given_a_host_placeholder_for_an_application_without_host_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  MONETA_HERMES_BASE_URL:\n    value: https://{host:hermes-api}\n",
+                           "MONETA_HERMES_BASE_URL")
+
+    def test_given_a_value_map_with_an_unknown_environment_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  ASPNETCORE_ENVIRONMENT:\n    value: { staging: Staging }\n",
+                           "ASPNETCORE_ENVIRONMENT")
+
+    def test_given_an_unknown_print_or_ask_when_loaded_then_it_is_refused(self):
+        self.assertRefused("variables:\n  MONETA_HERMES_API_KEY:\n    print: md5\n", "MONETA_HERMES_API_KEY")
+        self.assertRefused("variables:\n  MONETA_HERMES_API_KEY:\n    ask: always\n", "MONETA_HERMES_API_KEY")
+
+    def test_given_no_file_when_loaded_then_it_is_empty(self):
+        listed = setup.stack_variables(self.ctx, "moneta-docs", "homologation")
+        self.assertEqual(setup.load_description(self.ctx, "moneta-docs", listed, path=self.dir / "none.yml"), {})
+
+
 if __name__ == "__main__":
     unittest.main()

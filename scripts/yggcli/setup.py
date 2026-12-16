@@ -11,11 +11,23 @@ import re
 
 from . import context
 
+
+class SetupError(Exception):
+    """A description file, a pair or a store `ygg setup` can't work with; the message says which."""
+
+
 # Set by scripts/deploy.sh itself: never asked for (host.sh's DEPLOY_VARIABLES).
 DEPLOY_VARIABLES = frozenset({"APP_DIR", "APP_ENV_FILE", "IMAGE_TAG", "API_IMAGE_TAG", "YGG_ENVIRONMENT"})
 
 # ${NAME}, ${NAME:-default}, ${NAME:?message}; not after another `$` (the escape).
 READ = re.compile(r"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([-?])([^}]*))?\}")
+
+# A description's template placeholders (docs/variables.md, "Description files").
+PLACEHOLDER = re.compile(r"\{(host(?::([a-z0-9]+(?:-[a-z0-9]+)*))?|environment|domain|generate:(base64|hex):(\d+))\}")
+BRACES = re.compile(r"\{[^{}]*\}")
+FIELDS = {"value", "generate", "hint", "secret", "print", "ask"}
+GENERATE = re.compile(r"^(base64|hex):(\d+)$")
+GENERATE_BYTES = range(16, 129)
 
 
 @dataclasses.dataclass
@@ -88,3 +100,106 @@ def stack_variables(ctx, app, env):
 def public_host(ctx, app, env):
     """The application's public host in the environment ('' when it has none or DOMAIN is unset)."""
     return context.catalog_module().public_host(ctx.catalog(), app, env, ctx.platform_value("DOMAIN"))
+
+
+@dataclasses.dataclass
+class Description:
+    name: str
+    value: object = None
+    generate: str | None = None
+    hint: str = ""
+    secret: bool | None = None
+    print: str | None = None
+    ask_optional: bool = False
+
+
+def description_path(ctx, app):
+    return ctx.root / "stacks" / f"{app}.vars.yml"
+
+
+def _check_template(ctx, text, refuse):
+    """Refuses a template whose braces aren't all known placeholders. A value that is exactly a
+    reference (${ref:<application>:<KEY>}) is the store's, and has no placeholders."""
+    if context.vars_module().REFERENCE.match(text):
+        return
+    for braces in BRACES.finditer(text):
+        match = PLACEHOLDER.fullmatch(braces[0])
+        if not match:
+            refuse(f"unknown placeholder {braces[0]}")
+        elif match[2]:
+            cat_module = context.catalog_module()
+            try:
+                other = cat_module.application(ctx.catalog(), match[2])
+            except (cat_module.CatalogError, KeyError):
+                refuse(f"{braces[0]}: {match[2]} is not an application of catalog.yaml")
+            if not (other.get("host") or other.get("apex")):
+                refuse(f"{braces[0]}: {match[2]} has no host in catalog.yaml")
+        elif match[4] and int(match[4]) not in GENERATE_BYTES:
+            refuse(f"{braces[0]}: generate takes 16 to 128 bytes")
+
+
+def load_description(ctx, app, var_list, path=None):
+    """The application's description, stacks/<app>.vars.yml, checked: name -> Description ({} when
+    there is no file). Raises SetupError naming the file and the entry."""
+    import yaml
+    path = pathlib.Path(path) if path else description_path(ctx, app)
+    if not path.is_file():
+        return {}
+    shown = _shown_path(ctx, path)
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError as error:
+        raise SetupError(f"{shown}: not YAML: {error}") from None
+    entries = data.get("variables") if isinstance(data, dict) else None
+    if not isinstance(entries, dict) or set(data) - {"variables"}:
+        raise SetupError(f"{shown}: expected one mapping, variables: {{NAME: {{...}}}}")
+    listed = {var.name for var in var_list.variables}
+    environments = set(ctx.environments())
+    found = {}
+    for name, fields in entries.items():
+        def refuse(reason, name=name):
+            raise SetupError(f"{shown}: {name}: {reason}")
+        fields = fields or {}
+        if not isinstance(fields, dict):
+            refuse("expected a mapping of fields")
+        unknown = set(fields) - FIELDS
+        if unknown:
+            refuse(f"unknown field {', '.join(sorted(unknown))} (known: {', '.join(sorted(FIELDS))})")
+        if var_list.complete and name not in listed:
+            refuse("no Compose file of this application reads it")
+        if "generate" in fields and "value" in fields:
+            refuse("give generate or value, not both")
+        value = fields.get("value")
+        if isinstance(value, dict):
+            stray = set(value) - environments
+            if stray:
+                refuse(f"value names environments catalog.yaml doesn't have: {', '.join(sorted(stray))}")
+            texts = list(value.values())
+        elif value is None:
+            texts = []
+        else:
+            texts = [value]
+        for text in texts:
+            if not isinstance(text, (str, int, float, bool)):
+                refuse("a value is a string, or a map from environment to string")
+            _check_template(ctx, str(text), refuse)
+        generate = fields.get("generate")
+        if generate is not None:
+            match = GENERATE.match(str(generate))
+            if not match:
+                refuse("generate is base64:<bytes> or hex:<bytes>")
+            if int(match[2]) not in GENERATE_BYTES:
+                refuse("generate takes 16 to 128 bytes")
+        if "secret" in fields and not isinstance(fields["secret"], bool):
+            refuse("secret is true or false")
+        if fields.get("print") not in (None, "sha256"):
+            refuse("print takes only sha256")
+        if fields.get("ask") not in (None, "optional"):
+            refuse("ask takes only optional")
+        if isinstance(value, dict):
+            value = {env: str(text) for env, text in value.items()}
+        elif value is not None:
+            value = str(value)
+        found[name] = Description(name, value, generate, str(fields.get("hint") or ""), fields.get("secret"),
+                                  fields.get("print"), fields.get("ask") == "optional")
+    return found
