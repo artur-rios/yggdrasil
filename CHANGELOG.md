@@ -12,9 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`ygg setup` walks an application's variables, and `ygg setup --check` finds what is missing.** It lists
   the variables the application's Compose files read, says which are set, and asks for each missing one with
   a proposal: a generated secret, a host from the catalog and `DOMAIN`, a reference, or the Compose default.
-  It replaces a set value only after showing the old and the new one (masked for a secret) and a yes, and
-  writes only to `<application>@<environment>`. `--check` reports every required variable without a value on
-  the host and offers to set them; its exit status says whether anything is missing. An optional
+  It replaces a set value, or a broken reference, only after showing the old and the new one (masked for a
+  secret) and a yes, and writes only to `<application>@<environment>`. `--check` reports every required
+  variable without a value on the host and offers to set them; its exit status says whether anything is
+  missing, or can't be listed because a checkout isn't there. An optional
   `stacks/<application>.vars.yml` describes the proposals (docs/variables.md, Description files);
   `moneta-api` and `moneta-ui` ship with one. **Upgrading:** pull and use it; nothing changes otherwise.
 
@@ -23,7 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Variables created from the stack files no longer include ones that aren't the application's.** `ygg add`
   and `ygg config` read the proxy overlays' escaped `PGDATA` expansion as a variable `PGDATA`, and stored the
   sites' `YGG_PUBLIC_HOST`, `YGG_PUBLIC_PATH`, `YGG_APEX_HOST` and `GIT_COMMIT`, which `deploy.sh` sets itself,
-  as empty values. They now take their list from the same code as `ygg setup`, which also reads an
+  as empty values, along with any variable named only in a comment. They now take their list from the same
+  code as `ygg setup`, which reads the files' keys and values (not their comments) and also reads an
   application's own `docker-compose.yml` from its checkout, as `deploy.sh` does. **Upgrading:** those empty
   values are harmless; remove them with `ygg vars unset <application>@<environment> <KEY>` if you like.
 

@@ -27,7 +27,7 @@ DEPLOY_VARIABLES = frozenset({"APP_DIR", "APP_ENV_FILE", "IMAGE_TAG", "API_IMAGE
                               "YGG_PUBLIC_HOST", "YGG_PUBLIC_PATH", "YGG_APEX_HOST", "GIT_COMMIT"})
 
 # ${NAME}, ${NAME:-default}, ${NAME:?message}; not after another `$` (the escape).
-READ = re.compile(r"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([-?])([^}]*))?\}")
+READ = re.compile(r"\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([-?])([^}]*))?\}")
 
 # A description's template placeholders (docs/variables.md, "Description files").
 PLACEHOLDER = re.compile(r"\{(host(?::([a-z0-9]+(?:-[a-z0-9]+)*))?|environment|domain|generate:(base64|hex):(\d+))\}")
@@ -80,11 +80,41 @@ def _shown_path(ctx, path):
         return str(path)
 
 
+def _scalars(path):
+    """The text of every key and value in a Compose file, in document order: what Compose
+    interpolates, so comments are left out. Nodes, not objects, so tags such as !reset stay text."""
+    import yaml
+
+    seen = set()
+
+    def visit(node):
+        if id(node) in seen:
+            return
+        seen.add(id(node))
+        if isinstance(node, yaml.ScalarNode):
+            yield node.value
+        elif isinstance(node, yaml.SequenceNode):
+            for item in node.value:
+                yield from visit(item)
+        elif isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                yield from visit(key)
+                yield from visit(value)
+
+    for document in yaml.compose_all(pathlib.Path(path).read_text()):
+        if document is not None:
+            yield from visit(document)
+
+
 def read_variables(paths, shown=str):
-    """Every variable the files read, in the order they first appear."""
+    """Every variable the files read, in the order they first appear. A doubled dollar is Compose's
+    escape: before a brace it reads no variable, and before an escaped-then-real one it reads it."""
     found = {}
     for path in paths:
-        for match in READ.finditer(pathlib.Path(path).read_text()):
+        matches = (match for text in _scalars(path) for match in READ.finditer(text))
+        for match in matches:
+            if not match[1]:
+                continue  # an escaped dollar
             name, operator, rest = match[1], match[2], match[3] or ""
             var = found.setdefault(name, Var(name, False, "", ()))
             if operator == "?":
@@ -242,10 +272,19 @@ def _expand(ctx, app, env, template):
             raise SetupError("DOMAIN isn't set in the platform scope (ygg vars set platform DOMAIN=...)")
         return domain
 
-    def host_of(application):
+    def own_domain(application):
+        # An application with its own catalog domain needs no platform DOMAIN.
         cat_module = context.catalog_module()
         try:
-            found = cat_module.public_host(ctx.catalog(), application, env, get_domain())
+            return cat_module.application(ctx.catalog(), application).get("domain") or ""
+        except cat_module.CatalogError as error:
+            raise SetupError(str(error)) from None
+
+    def host_of(application):
+        cat_module = context.catalog_module()
+        default = "" if own_domain(application) else get_domain()
+        try:
+            found = cat_module.public_host(ctx.catalog(), application, env, default)
         except cat_module.CatalogError as error:
             raise SetupError(str(error)) from None
         if not found:
@@ -258,7 +297,7 @@ def _expand(ctx, app, env, template):
         if word == "environment":
             return env
         if word == "domain":
-            return get_domain()
+            return own_domain(app) or get_domain()
         if match[3]:
             generated = True
             return _generated(match[3], match[4])
@@ -326,6 +365,8 @@ class Row:
     origin: str     # app@env, app, env, ref → <app>:<KEY>; "" when missing
     shown: str      # the value as the summary shows it: masked for a secret
     secret: bool = False
+    stored: str = ""  # broken only: the reference as stored, and the layer it is stored in
+    layer: str = ""
 
 
 def status(ctx, app, env, store, var_list):
@@ -343,9 +384,10 @@ def status(ctx, app, env, store, var_list):
         reference = v.REFERENCE.match(value)
         if reference:
             target = store.layered(reference[1], env).get(reference[2])
-            origin = f"ref → {reference[1]}:{reference[2]}"
+            layer, origin = origin, f"ref → {reference[1]}:{reference[2]}"
             if target is None or v.REFERENCE.match(target[0]):
-                rows.append(Row(var, "broken", origin, f"{reference[1]} has no {reference[2]} in {env}"))
+                rows.append(Row(var, "broken", origin, f"{reference[1]} has no {reference[2]} in {env}",
+                                stored=value, layer=layer))
                 continue
             value, secret = target[0], secret or target[2]
         if not value:
@@ -476,6 +518,14 @@ def walk(ctx, app, env, prompts, *, review_set=None, include_optional=False, onl
             notes.append(f"{var.name}: {desc.hint}")
         return True
 
+    def confirm_replacement(old_shown, layer, value, secret):
+        new_shown = v.mask(value) if secret else value
+        question = f"Replace {old_shown} with {new_shown} in {app}@{env}?"
+        if layer != "app@env":
+            question += (f" It comes from {_origin_text(layer, app, env)}; the new value overrides it in "
+                         f"{env} only.")
+        return prompts.confirm(question, False)
+
     for var in walked:
         row = rows[var.name]
         if row.state == "set":
@@ -492,22 +542,20 @@ def walk(ctx, app, env, prompts, *, review_set=None, include_optional=False, onl
                 value = ask_value(var, proposal)
                 if not value:
                     break
-                secret = proposal.secret
-                new_shown = v.mask(value) if secret else value
-                question = f"Replace {row.shown} with {new_shown} in {app}@{env}?"
-                if row.origin != "app@env":
-                    question += (f" It comes from {_origin_text(row.origin, app, env)}; the new value overrides it in "
-                                 f"{env} only.")
-                if not prompts.confirm(question, False):
+                if not confirm_replacement(row.shown, row.origin, value, proposal.secret):
                     break
-                if store_value(var, value, secret):
+                if store_value(var, value, proposal.secret):
                     break
                 proposal = Proposal(None, proposal.secret, "")
             continue
         proposal = proposals.get(var.name) or proposal_for(var)
         while True:
             value = ask_value(var, proposal)
-            if not value or store_value(var, value, proposal.secret):
+            if not value:
+                break
+            if row.state == "broken" and not confirm_replacement(row.stored, row.layer, value, proposal.secret):
+                break
+            if store_value(var, value, proposal.secret):
                 break
             proposal = Proposal(None, proposal.secret, "")
 

@@ -196,6 +196,8 @@ for each missing one. Enter accepts the proposal in brackets: a generated secret
 host from the catalog and `DOMAIN`, a reference, or the Compose default. A secret is typed hidden;
 an empty answer skips it. Set variables are offered only if you ask to review them, and a set one
 is replaced only after it shows the old and the new value (masked for a secret) and you confirm.
+A broken reference is asked for like a missing variable, and replaced only after the same
+confirmation.
 It writes only to `<app>@<env>`, through `ygg vars set` with the value on stdin, and ends with
 what is still missing and the deploy command. Its proposals come from the application's
 [description file](#description-files), when it has one.
@@ -210,7 +212,8 @@ ygg setup --check <app> [<env>]
 It lists every required variable (read as `${NAME:?...}`) without a value, and every reference
 whose target is missing. A pair whose service file is in a checkout that isn't there is reported
 as unknown. In a terminal it then offers to set the missing ones. Exit status 0 when nothing is
-missing, 1 when something still is.
+missing, 1 when something still is or a pair is unknown (it can't vouch for variables it can't
+list: clone the checkout, or deploy the application once).
 
 **See what an application gets in an environment, and where each value comes from**
 
@@ -369,15 +372,16 @@ variables:
 
 | Placeholder | Becomes |
 |---|---|
-| `{host}` | The application's public host in the environment: its `host`, the environment's `hostSuffix`, `DOMAIN` |
+| `{host}` | The application's public host in the environment: its `host`, the environment's `hostSuffix`, its own catalog `domain` or else `DOMAIN` |
 | `{host:<application>}` | Another application's public host in the same environment |
 | `{environment}` | The environment's id |
-| `{domain}` | `DOMAIN` |
+| `{domain}` | The application's own catalog `domain`, else `DOMAIN` |
 | `{generate:base64:<bytes>}`, `{generate:hex:<bytes>}` | Random bytes inside a longer value, such as a connection string's password |
 
 A value that is exactly `${ref:<application>:<KEY>}` is stored as a [reference](#references), but
 only when its target exists in that environment: otherwise `ygg setup` says which key is missing
-where and asks for the value. Without `DOMAIN`, a host can't be proposed and the question says so.
+where and asks for the value. Without `DOMAIN`, a host under it can't be proposed and the question
+says so; an application with its own catalog `domain` doesn't need it.
 The file is checked when it is read (an unknown field or placeholder, a variable no Compose file
 reads, `generate` with `value`): `ygg setup` stops before asking anything and names the entry.
 `scripts/test_ygg_setup.py` checks the shipped ones, Moneta's two among them.

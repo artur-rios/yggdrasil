@@ -183,7 +183,7 @@ generated secret, a host derived from the catalog and `DOMAIN`, a reference to a
 application's value, or the Compose default). Before it replaces a value that is set, it shows the
 old and the new one, masked for a secret, and asks. `ygg setup --check` reports what is missing on
 this host, every application and environment at once, and offers to set it; its exit status says
-whether anything is. The proposals come from `stacks/<app>.vars.yml`
+whether anything is missing, or can't be listed because a checkout isn't there. The proposals come from `stacks/<app>.vars.yml`
 ([variables.md](variables.md#description-files)); recipes in
 [variables.md](variables.md#recipes).
 

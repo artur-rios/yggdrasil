@@ -49,6 +49,15 @@ class VariableListTests(Scratch):
         path = self.compose("a.yml", "cmd: mkdir -p \"$${PGDATA%/*}\"\nx: ${REAL:?r}\n")
         self.assertEqual([var.name for var in setup.read_variables([path])], ["REAL"])
 
+    def test_given_an_escaped_dollar_before_a_variable_when_read_then_the_variable_is_read(self):
+        path = self.compose("a.yml", "price: $$${PRICE:-1}\n")
+        found = setup.read_variables([path])
+        self.assertEqual([(var.name, var.default) for var in found], [("PRICE", "1")])
+
+    def test_given_comments_reading_variables_when_read_then_they_are_no_variables(self):
+        path = self.compose("a.yml", "# ${OLD:?old}\nx: ${REAL:?r}  # was ${GONE}\ny: 'a # ${QUOTED}'\n")
+        self.assertEqual([var.name for var in setup.read_variables([path])], ["REAL", "QUOTED"])
+
     def test_given_deploy_variables_when_listed_then_they_are_left_out(self):
         names = [var.name for var in setup.stack_variables(self.ctx, "moneta-api", "homologation").variables]
         self.assertFalse(set(names) & setup.DEPLOY_VARIABLES)
@@ -221,6 +230,12 @@ class ProposalTests(Scratch):
         self.assertIsNone(found.value)
         self.assertIn("DOMAIN", found.note)
         self.assertIsNone(self.propose("PUBLIC_HOST").value)
+
+    def test_given_an_application_with_its_own_domain_and_no_platform_domain_when_proposed_then_its_domain_is_used(self):
+        with self.v.Store.open(self.dir) as store:
+            store.unset("platform", "DOMAIN", "unset")
+        found = self.propose("U", app="heimdall-docs", env="production", value="https://{host} {domain}")
+        self.assertEqual(found.value, "https://docs.artur-rios.tech artur-rios.tech")
 
     def test_given_no_description_when_proposed_then_the_compose_default_is_the_proposal(self):
         found = self.propose("MONETA_SCHEDULER_ENABLED", default="true")
@@ -406,6 +421,25 @@ class WalkTests(WalkFixture):
         self.walk(prompts)
         self.assertEqual(self.get("UI_HOST")[0], "good.test")
         self.assertIn("line break", prompts.text())
+
+    def test_given_a_broken_reference_when_a_value_is_typed_then_the_replacement_is_confirmed_first(self):
+        self.set("app:moneta-ui", "UI_HOST", "${ref:moneta-api:NOPE}")
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        # Review the set one: no; UI_HOST: accept the proposal; confirm the replacement: yes.
+        prompts = Scripted(False, "", True)
+        self.walk(prompts)
+        confirmation = [text for kind, text in prompts.log if kind == "confirm"][1]
+        self.assertIn("${ref:moneta-api:NOPE}", confirmation)
+        self.assertIn("moneta-hml.test.example.com", confirmation)
+        self.assertIn("every environment", confirmation)
+        self.assertEqual(self.get("UI_HOST")[0], "moneta-hml.test.example.com")
+
+    def test_given_a_broken_reference_when_its_replacement_is_refused_then_nothing_is_stored(self):
+        self.set("app:moneta-ui@homologation", "UI_HOST", "${ref:moneta-api:NOPE}")
+        self.set("app:moneta-ui@homologation", "MONETA_API_URL", "https://x.test")
+        self.walk(Scripted(False, "", False))
+        self.assertEqual(self.get("UI_HOST")[0], "${ref:moneta-api:NOPE}")
+        self.assertEqual(self.writer.calls, [])
 
     def test_given_print_sha256_when_stored_then_the_digest_is_printed(self):
         import hashlib
