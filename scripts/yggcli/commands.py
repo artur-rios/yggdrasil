@@ -37,6 +37,17 @@ def parser():
                  "with a variables store it opens the menu's variables screen.")
     s.add_argument("application", nargs="?", help="an application id of catalog.yaml (asked when left out)")
     s.add_argument("environment", nargs="?", help="one of this host's environments (asked when left out)")
+    s = _command(sub, "setup", "an application's variables in an environment, walked with proposals",
+                 "Walks an application's variables in one of this host's environments: says which are set\n"
+                 "and missing, proposes values (generated secrets, hosts, references) from its stacks and\n"
+                 "its stacks/<application>.vars.yml, and asks before replacing a set one. With --check,\n"
+                 "reports every required variable without a value on this host and offers to set them.\n"
+                 "Exit status: 0 nothing missing, 1 something still is, 2 a usage error or no terminal.")
+    s.add_argument("application", nargs="?", help="an application id of catalog.yaml (asked when left out)")
+    s.add_argument("environment", nargs="?", help="one of this host's environments (asked when left out)")
+    s.add_argument("--check", action="store_true",
+                   help="report the required variables without a value (every pair of this host when none is named)")
+    s.add_argument("--all", action="store_true", help="also walk the optional variables")
     s = _command(sub, "deploy", "build and deploy an application from its checkout",
                  "Builds and deploys an application in one of this host's environments from a checkout of its\n"
                  "repository (scripts/deploy.sh), and rolls back if it does not become healthy.")

@@ -175,6 +175,18 @@ the stack files as `add` does. Then it offers:
 A file keeps its owner, group and mode (owned by `ygg`, who runs `ygg config`), so the deploy agent, which
 reads it as `ygg` inside its container, can still read it. Changes you don't apply reach the application on its next deploy, from Jenkins or by hand.
 
+## Guided variables: `ygg setup`
+
+`ygg setup <app> <environment>` sets an application's variables in one go: it says which are set
+and which are missing, then asks for each missing one with a proposal you accept with Enter (a
+generated secret, a host derived from the catalog and `DOMAIN`, a reference to another
+application's value, or the Compose default). Before it replaces a value that is set, it shows the
+old and the new one, masked for a secret, and asks. `ygg setup --check` reports what is missing on
+this host, every application and environment at once, and offers to set it; its exit status says
+whether anything is missing, or can't be listed because a checkout isn't there. The proposals come from `stacks/<app>.vars.yml`
+([variables.md](variables.md#description-files)); recipes in
+[variables.md](variables.md#recipes).
+
 ## Commands
 
 `ygg help` lists them by task; `ygg help <command>` or `ygg <command> --help` explains one.
@@ -185,6 +197,8 @@ reads it as `ygg` inside its container, can still read it. Changes you don't app
 | `ygg status` | Status | Each environment of this host, its applications' state, health, version, commit and deploy time |
 | `ygg config [<app>] [<environment>]` | Applications | An application's variables in an environment, and a redeploy |
 | `ygg deploy <environment> <app> [<app-dir>] [<version>] [--leave-running]` | Applications › deploy | Builds and deploys from a checkout (default `$YGG_APPS_DIR/<app>`, version `<latest tag>-<commit>`), rolling back if unhealthy. In a terminal it asks what is missing and, for a stopped on-demand application, whether to leave it running; without a terminal it does not ask and stops it again. `--leave-running` keeps it running |
+| `ygg setup [<app>] [<environment>] [--all]` | Applications › setup | Walks an application's variables in an environment, proposing generated secrets, hosts and references, and asking before it replaces a set one ([below](#guided-variables-ygg-setup)) |
+| `ygg setup --check [<app>] [<environment>]` | Applications › setup | The required variables without a value on this host; offers to set them. Exit 1 while any is missing |
 | `ygg add` | Applications › add | Sets up a new application |
 | `ygg env status \| start <environment> \| stop <environment> [--force]` | Environments | This host's environments |
 | `ygg vars <command>` | Variables and secrets | The variables store: `init`, `set`, `get`, `list`, `unset`, `edit`, `history`, `rollback`, `import`, `export`, `render`, `render-platform`, `backup`, `check` ([variables.md](variables.md#commands)) |

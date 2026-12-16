@@ -1,0 +1,64 @@
+# moneta-api: what `ygg setup moneta-api <environment>` proposes beyond its stack files (docs/variables.md,
+# "Description files"). The variables themselves come from stacks/moneta-api.yml and stacks/moneta-api.proxy.yml;
+# moneta-api's README says what each one means. Never put a secret here: generate it.
+variables:
+  # Heimdall: the Moneta scope and its application, created by hand in this environment's Heimdall.
+  MONETA_HEIMDALL_SCOPE_ID:
+    hint: The id of Heimdall's Moneta scope in this environment (InviteOnly, owned by the platform admin; moneta-api's README, IR-22).
+  MONETA_HEIMDALL_APPLICATION_ID:
+    hint: The id of Moneta's application in that scope.
+  MONETA_HEIMDALL_APPLICATION_SECRET:
+    hint: The secret Heimdall showed when Moneta's application was created.
+  MONETA_HEIMDALL_TOKEN_ISSUER:
+    value: ${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_ISSUER}
+  MONETA_HEIMDALL_TOKEN_AUDIENCE:
+    value: ${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_AUDIENCE}
+  MONETA_HEIMDALL_BASE_URL:
+    value: http://heimdall-api.{environment}:8080/
+  MONETA_HEIMDALL_JWKS_URL:
+    value: http://heimdall-api.{environment}:8080/.well-known/jwks.json
+
+  # Hermes: Moneta's client key. Hermes keeps only its hash.
+  MONETA_HERMES_API_KEY:
+    generate: hex:32
+    print: sha256
+    hint: Add the printed SHA-256 to hermes-api@<environment> as a client's HERMES_CLIENTS__<n>__KEYHASHES__0 (RECIPIENTPOLICY any), then deploy hermes-api.
+  MONETA_HERMES_BASE_URL:
+    value: http://hermes-api.{environment}:8080/
+
+  # Keys: keep a copy of each in your password manager (ygg vars get moneta-api@<environment> <KEY> --reveal).
+  MONETA_SECRETS_KEY:
+    generate: base64:32
+    hint: Encrypts Moneta's secrets at rest; losing it loses them. Keep a copy in your password manager.
+  MONETA_SECRETS_KEY_VERSION:
+    value: "1"
+  MONETA_CUSTOMER_SESSION_SIGNING_KEY:
+    generate: base64:48
+
+  # The stack's own PostgreSQL (stacks/moneta-api.proxy.yml).
+  DB_SUPERUSER_PASSWORD:
+    generate: hex:24
+    hint: Set it before the first deploy; the database volume is initialised with it.
+  MONETA_DATA_CONNECTIONSTRING:
+    value: Host=db;Port=5432;Database=moneta;Username=moneta;Password={generate:hex:24}
+    hint: "At the first deploy, create the role with this password, one line at a time: docker exec -it moneta-api-<environment>-db-1 psql --username postgres, then CREATE ROLE moneta LOGIN; then \\password moneta; then CREATE DATABASE moneta OWNER moneta; and deploy again. Read the password with ygg vars get moneta-api@<environment> MONETA_DATA_CONNECTIONSTRING --reveal."
+
+  # Public addresses.
+  MONETA_API_PUBLIC_URL:
+    value: https://{host}
+  MONETA_UI_BASE_URL:
+    value: https://{host:moneta-ui}
+  MONETA_CORS_ORIGINS:
+    value: https://{host:moneta-ui}
+
+  # Optional, walked without --all.
+  ASPNETCORE_ENVIRONMENT:
+    value: { development: Development, homologation: Staging, production: Production }
+    ask: optional
+  MONETA_TRUSTED_PROXIES:
+    value: 172.16.0.0/12
+    ask: optional
+    hint: Traefik's Docker networks, so the rate limits count the real caller.
+  MONETA_CLOUDFLARE_PROXIED:
+    ask: optional
+    hint: true when platform's CLOUDFLARE_PROXIED is true (docs/hosts.md, Client addresses); otherwise leave it empty.

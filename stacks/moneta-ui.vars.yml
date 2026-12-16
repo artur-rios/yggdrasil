@@ -1,0 +1,7 @@
+# moneta-ui: what `ygg setup moneta-ui <environment>` proposes beyond its stack files (docs/variables.md,
+# "Description files"). Both are compiled into the public bundle: no secrets.
+variables:
+  UI_HOST:
+    value: "{host}"
+  MONETA_API_URL:
+    value: https://{host:moneta-api}
