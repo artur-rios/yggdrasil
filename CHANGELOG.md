@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed
+
+- `stacks/heimdall-ui.yml` no longer passes `HEIMDALL_BILLING_PROVIDER`, `HEIMDALL_PADDLE_CLIENT_TOKEN` and
+  `HEIMDALL_PADDLE_ENVIRONMENT` to heimdall-ui's image build, and the example env files drop them: heimdall-ui 5.0
+  bills through Moneta, learns from the API whether billing is on, and has no billing build setting. Remove them
+  from each environment's store with `ygg vars unset heimdall-ui@<env> <NAME>` once heimdall-ui 5.0 is deployed;
+  until then they are unused build arguments.
+
 ## [0.21.6] - 2026-12-16
 
 ### Changed
