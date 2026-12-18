@@ -1982,8 +1982,15 @@ With the Telegram bot of the alerts set on the DevOps Server ([monitoring.md](mo
 Jenkins tells Telegram about its builds. A build that **does something** says so when it starts, at its first:
 
 - check that runs (`Checks: lint-and-test, e2e`);
-- deploy (`Deploy 1.4.0 to Production`, with `waiting for approval in Jenkins` when the environment asks for one);
+- deploy (`Deploy 1.4.0 to Production`);
 - release (a release pull request, an owner's tag, `release-resume`, `actions-release`).
+
+**Every wait for a person** sends a notice of its own, each time, before the build waits: an environment's approval
+(`Deploy heimdall-api 1.4.0 to Production waits for approval: Deploy or Abort in Jenkins`) and the skip of GitHub
+Actions checks that did not finish ([below](#github-actions-and-the-skip)). It names what waits and links the
+build's input page (`<build>/input/`), and comes as a reply to the build's start when there is one, so it notifies
+even when the start was told long before: a release pull request announces its checks first, and production's
+**Deploy** click comes after the earlier environments. A build whose first notice is a wait starts with it.
 
 How it ended comes as a reply to that message: passed, passed with warnings (unstable), failed with the reason, or
 stopped (a newer push replaced it, someone aborted it, or the 4-hour timeout), with how long it took and a link to

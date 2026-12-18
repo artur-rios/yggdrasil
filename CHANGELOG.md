@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **A build that waits for someone says so on Telegram, every time.** The approval of an environment only told
+  Telegram when it was the build's first notice, so a release pull request, which had already announced its
+  checks, never said that production waited for the **Deploy** click. Each wait for a person (an environment's
+  approval, the skip of GitHub Actions checks that did not finish) now sends a notice of its own, naming what waits
+  and linking the build's input page, as a reply to the build's start. See
+  [docs/setup.md](docs/setup.md#build-notices). **Upgrading:** nothing to do; it takes effect once the controller's
+  `YGGDRASIL_LIBRARY_VERSION` is a release with this change.
+
 ## [0.21.6] - 2026-12-16
 
 ### Changed
