@@ -1286,7 +1286,7 @@ class BuildNoticeLibraryTests(unittest.TestCase):
         lib = self.lib
         for label, a, b in lib.node_blocks():
             reached = lib.reachable(a, b)
-            for name in ("telegram", "noticeStart", "noticeEnd", "withBuildNotice"):
+            for name in ("telegram", "noticeStart", "noticeWait", "noticeEnd", "withBuildNotice"):
                 self.assertNotIn(name, reached, f"line {lib.line(a)}: node({label}) reaches {name}")
 
     def test_given_telegram_when_it_fails_then_the_build_goes_on_but_a_stop_still_stops_it(self):
@@ -1306,9 +1306,42 @@ class BuildNoticeLibraryTests(unittest.TestCase):
         # Once per build: the first call sends it.
         body = lib.code[slice(*lib.functions["noticeStart"])]
         self.assertRegex(body, r"if \(env\.YGG_NOTICE_ID \|\| !noticesOn\(\)\) \{\s*return")
-        # A deploy that waits for approval says so before it waits.
+        # A deploy that waits for approval says so before it waits, in a notice of its own (noticeWait).
         body = lib.code[slice(*lib.functions["deployTo"])]
-        self.assertLess(body.index("noticeStart("), body.index("input message:"))
+        self.assertLess(body.index("noticeWait("), body.index("input message:"))
+
+    def test_given_an_input_step_when_read_then_a_wait_notice_is_sent_before_it(self):
+        # Every wait for a person (an approval, the skip) sends its own notice first, naming what waits: the
+        # build's start may have been told long before (a release pull request's checks), and noticeStart sends
+        # only the first one, so without this the owner would never hear that production waits for the click.
+        lib = self.lib
+        inputs = list(re.finditer(r"\binput\s+(?:id|message):", lib.masked))
+        self.assertGreaterEqual(len(inputs), 2, "the approval and the skip")
+        for match in inputs:
+            name = lib.function_at(match.start())
+            start, _ = lib.functions[name]
+            before = lib.code[start:match.start()]
+            self.assertIn("noticeWait(", before, f"line {lib.line(match.start())}: {name} waits without a notice")
+        callers = sorted({lib.function_at(m.start()) for m in re.finditer(r"(?<!void )\bnoticeWait\(", lib.masked)})
+        self.assertEqual(callers, ["askToSkip", "deployTo"])
+        body = lib.code[slice(*lib.functions["deployTo"])]
+        self.assertRegex(body, r"if \(environment\.approval\) \{\s*(//[^\n]*\n\s*)*noticeWait\(\"[^\"]*\$\{app\} "
+                               r"\$\{version\} to \$\{environment\.name\}")
+        body = lib.code[slice(*lib.functions["askToSkip"])]
+        self.assertRegex(body, r"noticeWait\([^\n]*SKIP_QUESTION")
+
+    def test_given_a_wait_notice_when_read_then_it_is_always_sent_as_a_reply_linking_the_input_page(self):
+        body = self.lib.code[slice(*self.lib.functions["noticeWait"])]
+        # Not once per build, as noticeStart: every wait is told. Off only without the credential.
+        self.assertNotRegex(body, r"if \(env\.YGG_NOTICE_ID[^)]*\) \{\s*return")
+        self.assertRegex(body, r"if \(!noticesOn\(\)\) \{\s*return")
+        self.assertIn('"${env.BUILD_URL}input/"', body)
+        self.assertIn("safeText(what, 300)", body)
+        # A reply to the build's start, so it notifies and reads with it; without one, it is the start.
+        self.assertRegex(body, r"if \(env\.YGG_NOTICE_ID\) \{\s*fields\.reply_parameters = \[message_id: "
+                               r"env\.YGG_NOTICE_ID as long, allow_sending_without_reply: true\]")
+        self.assertRegex(body, r"String id = telegram\(fields\)\s*if \(id && !env\.YGG_NOTICE_ID\) \{\s*"
+                               r"env\.YGG_NOTICE_ID = id")
 
     def test_given_a_quiet_build_when_it_ends_then_only_a_failure_is_told_and_a_started_one_gets_a_reply(self):
         body = self.lib.code[slice(*self.lib.functions["noticeEnd"])]

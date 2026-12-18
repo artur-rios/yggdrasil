@@ -22,7 +22,16 @@
 # Every container of the stack is labelled yggdrasil.environment, yggdrasil.version (the version
 # without the environment, and without the commit when it ends with it), yggdrasil.commit and
 # yggdrasil.deployed_at, which is where the status API, the console and Loki read "what is running"
-# from.
+# from; and yggdrasil.compose, the Compose files below as written (scripts/compose_record.py), which a
+# rollback to this deployment runs with.
+#
+# Rollback: when the new version does not become healthy, the newest image of the previous deployment
+# is started again, with the Compose files that deployed it (its yggdrasil.compose label), so a
+# variable the new files no longer pass, or a service only they have, does not follow it back. Their
+# relative paths resolve against this run's copy of the directory they resolved against then (the
+# checkout, or yggdrasil's stacks/), and a service only the failed version had is removed. A previous
+# deployment without the label (made before deploy.sh kept it, or with files too big for one) rolls
+# back with this deploy's files, as it always did.
 #
 # Jenkins runs exactly this; running it by hand does the same thing.
 #
@@ -100,11 +109,15 @@ on_demand=$(option onDemand)
 project="$stack-$environment"
 tag="$environment-$version"
 
+# compose_base: the directory Compose resolves the files' relative paths against (the first file's), as
+# compose_record.py names it.
 stack_files=()
 if [[ -f "$root/stacks/$stack.yml" ]]; then
   stack_files+=("$root/stacks/$stack.yml")
+  compose_base=stacks
 elif [[ -f "$app_dir/docker-compose.yml" ]]; then
   stack_files+=("$app_dir/docker-compose.yml")
+  compose_base=app
 else
   die "neither stacks/$stack.yml nor $app_dir/docker-compose.yml exists"
 fi
@@ -227,9 +240,17 @@ release=$version
 [[ -n "$commit" && "$version" == *"-$commit" ]] && release=${version%-"$commit"}
 deployed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
+# The Compose files of this deploy, as written, for a rollback to it (yggdrasil.compose). Base64 only, so the
+# value needs no quoting in the labels file. None when they are too big for a label, or unreadable: the deploy
+# goes on, and a rollback to it uses the files of the deploy that rolls back.
+compose_record=$(python3 "$root/scripts/compose_record.py" pack "$compose_base" "${stack_files[@]}") || {
+  compose_record=""
+  echo "deploy: not recording the Compose files on the containers (above); a rollback to $version will use the files of the deploy that rolls back" >&2
+}
+
 # Labels for every service of the stack, whatever the stack is: generated rather than written into
 # each stacks/*.yml, so a new application gets them without doing anything.
-# write_labels <version> <commit> <deployed-at>
+# write_labels <version> <commit> <deployed-at> <compose record, or empty for none>
 labels_file=$(mktemp)
 cleanup_paths+=("$labels_file")
 services=$(compose config --services)
@@ -243,10 +264,11 @@ write_labels() {
       echo "      yggdrasil.version: \"$1\""
       echo "      yggdrasil.commit: \"$2\""
       echo "      yggdrasil.deployed_at: \"$3\""
+      [[ -z "$4" ]] || echo "      yggdrasil.compose: \"$4\""
     done
   } >"$labels_file"
 }
-write_labels "$release" "$commit" "$deployed_at"
+write_labels "$release" "$commit" "$deployed_at" "$compose_record"
 files+=(-f "$labels_file")
 
 # The images this deploy builds and tags (<stack>:<environment>-<version>), as opposed to the ones
@@ -274,12 +296,46 @@ while read -r id image; do
     fi
   done
 done < <(docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.ID}} {{.Image}}')
+# Read now: compose up replaces that container. The last one is the Compose files it was deployed with.
 previous_labels=()
 if [[ -n "$previous" ]]; then
-  for label in version commit deployed_at; do
+  for label in version commit deployed_at compose; do
     previous_labels+=("$(docker inspect --format "{{index .Config.Labels \"yggdrasil.$label\"}}" "$previous_container" | sed "s/<no value>//")")
   done
 fi
+
+# For a rollback: the compose arguments of the previous deployment's own files (its record, unpacked into a
+# private directory), with --project-directory so their relative paths resolve as they did then, and the
+# services they define. Returns 1, saying why, when it has none or they cannot be used.
+use_recorded_files() {
+  local record=${previous_labels[3]} directory unpacked base base_dir path
+  if [[ -z "$record" ]]; then
+    echo "deploy: $previous_tag recorded no Compose files (deployed before deploy.sh kept them); rolling back with this deploy's files" >&2
+    return 1
+  fi
+  directory=${render_dir:-}
+  if [[ -z "$directory" ]]; then
+    directory=$(mktemp -d)
+    cleanup_paths+=("$directory")
+  fi
+  directory=$(mktemp -d "$directory/compose.XXXXXX") || return 1
+  if ! unpacked=$(python3 "$root/scripts/compose_record.py" unpack "$directory" <<<"$record"); then
+    echo "deploy: could not read the Compose files $previous_tag was deployed with; rolling back with this deploy's files" >&2
+    return 1
+  fi
+  base=$(head -n 1 <<<"$unpacked")
+  case $base in
+    app) base_dir=$app_dir ;;
+    *) base_dir=$root/stacks ;;
+  esac
+  files=(--project-directory "$base_dir")
+  while read -r path; do files+=(-f "$path"); done < <(tail -n +2 <<<"$unpacked")
+  if ! services=$(IMAGE_TAG="$previous_tag" API_IMAGE_TAG="$previous_tag" compose config --services); then
+    echo "deploy: the Compose files $previous_tag was deployed with do not load now; rolling back with this deploy's files" >&2
+    return 1
+  fi
+  echo "deploy: rolling back with the Compose files $previous_tag was deployed with ($(tail -n +2 <<<"$unpacked" | sed 's|.*/[0-9]*-||' | paste -sd ' '))" >&2
+}
 
 previous_state=stopped
 [[ -n "$was_running" ]] && previous_state=running
@@ -347,10 +403,22 @@ else
     # was running before. Database migrations the failed version applied are NOT undone -- the
     # applications' migrations must stay backward compatible for one release for this to be safe.
     echo "deploy: rolling back to $previous_tag" >&2
+    # With the files that deployed it, and without a service only the failed version had (--remove-orphans);
+    # else with this deploy's files, as before deploy.sh kept them, and nothing removed.
+    rollback_options=()
+    current_files=("${files[@]}") current_services=$services
+    if use_recorded_files; then
+      files+=(-f "$labels_file")
+      rollback_options=(--remove-orphans)
+    else
+      # Its labels then carry no record: these are not the files that deployed it.
+      files=("${current_files[@]}") services=$current_services previous_labels[3]=""
+    fi
     # Back to what the previous deployment said about itself, not the failed one's labels.
     write_labels "${previous_labels[@]}"
     IMAGE_TAG="$previous_tag" API_IMAGE_TAG="$previous_tag" \
-      compose up --detach --no-build --wait --wait-timeout "${DEPLOY_ROLLBACK_WAIT_TIMEOUT:-300}" \
+      compose up --detach --no-build ${rollback_options[@]+"${rollback_options[@]}"} --wait \
+        --wait-timeout "${DEPLOY_ROLLBACK_WAIT_TIMEOUT:-300}" \
       || echo "deploy: ROLLBACK FAILED -- $stack is down in $environment" >&2
   fi
   # Rolled back, failed to, or had nothing to roll back to: an on-demand environment that was off is

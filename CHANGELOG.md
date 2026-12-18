@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.7] - 2026-12-18
+
+### Fixed
+
+- **A rollback runs the previous version with the Compose files that deployed it.** `deploy.sh` rolled back to
+  the previous image with the failed version's files: when heimdall-api 9.0.0 failed its health check in
+  homologation, 8.5.1 came back with 9.0.0's `docker-compose.yml`, which no longer passed `HEIMDALL_PADDLE_*`, and
+  the rollback failed too. Every deploy now records its Compose files, as written (placeholders, never values), on
+  its containers (label `yggdrasil.compose`, `scripts/compose_record.py`), and a rollback runs them, their
+  relative paths resolved as then, removing a service only the failed version had. Anyone who can inspect a
+  container can read its files. See [docs/setup.md](docs/setup.md#4-write-the-stack-files). **Upgrading:**
+  nothing to do, but only versions deployed after this release roll back with their own files: a container
+  deployed before it rolls back as before, which the log says (`recorded no Compose files`).
+- **A build that waits for someone says so on Telegram, every time.** The approval of an environment only told
+  Telegram when it was the build's first notice, so a release pull request, which had already announced its
+  checks, never said that production waited for the **Deploy** click. Each wait for a person (an environment's
+  approval, the skip of GitHub Actions checks that did not finish) now sends a notice of its own, naming what waits
+  and linking the build's input page, as a reply to the build's start. See
+  [docs/setup.md](docs/setup.md#build-notices). **Upgrading:** nothing to do; it takes effect once the controller's
+  `YGGDRASIL_LIBRARY_VERSION` is a release with this change.
+
 ## [0.21.6] - 2026-12-16
 
 ### Changed
@@ -2200,7 +2221,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.6...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.7...HEAD
+[0.21.7]: https://github.com/artur-rios/yggdrasil/compare/v0.21.6...v0.21.7
 [0.21.6]: https://github.com/artur-rios/yggdrasil/compare/v0.21.5...v0.21.6
 [0.21.5]: https://github.com/artur-rios/yggdrasil/compare/v0.21.4...v0.21.5
 [0.21.4]: https://github.com/artur-rios/yggdrasil/compare/v0.21.3...v0.21.4
