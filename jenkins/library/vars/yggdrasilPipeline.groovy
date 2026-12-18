@@ -88,10 +88,11 @@
 // exactly as before the file existed.
 //
 // An environment with approval: true waits for someone to click "Deploy" first, without holding an
-// agent. Each environment deploys on its agent (`agent`, default its id), so a stage runs on the
-// host it deploys to; environments sharing a host share its agent. Checks run on the `ci` agent, and a
-// build never holds a deploy agent while they run. At most four checks run there at a time (the ci-check
-// lockable resources, casc.yaml), each waiting for its slot outside node(); the ci agent's other executors
+// agent, and tells Telegram that it waits (noticeWait, a link to the input page). Each environment
+// deploys on its agent (`agent`, default its id), so a stage runs on the host it deploys to;
+// environments sharing a host share its agent. Checks run on the `ci` agent, and a build never holds
+// a deploy agent while they run. At most four checks run there at a time (the ci-check lockable
+// resources, casc.yaml), each waiting for its slot outside node(); the ci agent's other executors
 // are for the short steps (Read yggdrasil.yml, Branch policy), so those never wait behind a check.
 //
 // onDemand environments: a deploy a push triggers leaves a switched-off environment switched off
@@ -1649,6 +1650,7 @@ boolean waitForReleaseActions(Map ctx, Map state, int seconds) {
 // The skip: outside node(), like an approval. Abort fails the release (an interruption of the build
 // itself stays one).
 void askToSkip() {
+  noticeWait("${SKIP_QUESTION} The release waits for '${SKIP_BUTTON}' or Abort in Jenkins")
   try {
     input id: 'SkipActions', message: SKIP_QUESTION, ok: SKIP_BUTTON
   } catch (FlowInterruptedException interruption) {
@@ -3030,8 +3032,13 @@ void release(String app, List environments, boolean releaseArtifacts, String rep
 // the deploy/<environment> descriptions (" (without GitHub Actions checks)" after the skip).
 void deployTo(String app, Map environment, String version, String statusSha, boolean start = false,
               String repo = null, List inputs = [], String expectedSha = null, String note = '') {
-  // Before the approval: a deploy that waits for someone says so.
-  noticeStart("Deploy ${version} to ${environment.name}${environment.approval ? ': waiting for approval in Jenkins' : ''}")
+  // Before the approval: a deploy that waits for someone says so, in a notice of its own (noticeWait), since the
+  // build's start may have been told long before (a release pull request's checks).
+  if (environment.approval) {
+    noticeWait("Deploy ${app} ${version} to ${environment.name} waits for approval: Deploy or Abort in Jenkins")
+  } else {
+    noticeStart("Deploy ${version} to ${environment.name}")
+  }
   stage("Deploy to ${environment.name}") {
     if (environment.approval) {
       // Outside node(): waiting for a person must not hold an agent.
@@ -3369,8 +3376,9 @@ void reportStatus(String repo, String sha, String state, String context, String 
 //
 // A build that does something tells Telegram when it starts (noticeStart: the first check that runs, a deploy, a
 // release), and every build that did, or that failed, tells how it ended (withBuildNotice), as a reply to its start
-// so the two read together and the end notifies too (an edited message would not). A build that only reused or
-// skipped its checks, or had nothing to do, says nothing unless it failed. Off without NOTICE_CREDENTIAL
+// so the two read together and the end notifies too (an edited message would not). Every wait for a person (an
+// approval, the skip) is told too, each time (noticeWait), with a link to the build's input page. A build that only
+// reused or skipped its checks, or had nothing to do, says nothing unless it failed. Off without NOTICE_CREDENTIAL
 // (casc.telegram.yaml). A notice never fails or stops a build: Telegram out of reach is a line in the log.
 
 // The body of a job, with its end told: passed, passed with warnings (UNSTABLE), failed with its reason, or
@@ -3403,6 +3411,25 @@ void noticeStart(String what) {
   }
   String id = telegram([text: "▶ ${env.YGG_NOTICE_SUBJECT ?: env.JOB_NAME}\n${safeText(what, 300)}\n${env.BUILD_URL ?: ''}".trim()])
   if (id) {
+    env.YGG_NOTICE_ID = id
+  }
+}
+
+// A wait for a person (an approval, the skip), told before the input step, outside node(): every one, not only
+// the build's first notice as noticeStart, naming what waits and linking the build's input page. A reply to the
+// build's start when there is one, so it notifies and reads with it; else it is the start, and the end replies to
+// it.
+void noticeWait(String what) {
+  if (!noticesOn()) {
+    return
+  }
+  String page = env.BUILD_URL ? "${env.BUILD_URL}input/" : ''
+  Map fields = [text: "⏸ ${env.YGG_NOTICE_SUBJECT ?: env.JOB_NAME}\n${safeText(what, 300)}\n${page}".trim()]
+  if (env.YGG_NOTICE_ID) {
+    fields.reply_parameters = [message_id: env.YGG_NOTICE_ID as long, allow_sending_without_reply: true]
+  }
+  String id = telegram(fields)
+  if (id && !env.YGG_NOTICE_ID) {
     env.YGG_NOTICE_ID = id
   }
 }

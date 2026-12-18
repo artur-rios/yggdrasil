@@ -18,6 +18,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   container can read its files. See [docs/setup.md](docs/setup.md#4-write-the-stack-files). **Upgrading:**
   nothing to do, but only versions deployed after this release roll back with their own files: a container
   deployed before it rolls back as before, which the log says (`recorded no Compose files`).
+- **A build that waits for someone says so on Telegram, every time.** The approval of an environment only told
+  Telegram when it was the build's first notice, so a release pull request, which had already announced its
+  checks, never said that production waited for the **Deploy** click. Each wait for a person (an environment's
+  approval, the skip of GitHub Actions checks that did not finish) now sends a notice of its own, naming what waits
+  and linking the build's input page, as a reply to the build's start. See
+  [docs/setup.md](docs/setup.md#build-notices). **Upgrading:** nothing to do; it takes effect once the controller's
+  `YGGDRASIL_LIBRARY_VERSION` is a release with this change.
 
 ## [0.21.6] - 2026-12-16
 
