@@ -232,6 +232,20 @@ Rules to keep:
   values, not in mapping keys.
 - Tag the images the stack builds `<id>:${IMAGE_TAG}`: `deploy.sh` sets it to
   `<environment>-<version>`, and rolls back and prunes only those.
+- A rollback runs the previous image **with the Compose files that deployed it**, not the failed version's:
+  `deploy.sh` records the files it used (the stack file or the repository's `docker-compose.yml`, then the
+  overlays) on every container, in the label `yggdrasil.compose` (`scripts/compose_record.py`: compressed and
+  base64-encoded), and a rollback writes them back to a private directory and runs them, their relative paths
+  resolved against this run's checkout or `stacks/`, as they were then. A service only the failed version had is
+  removed. So a variable the new files no longer pass to the container, or an overlay changed in `stacks/` since,
+  does not break the rollback. The files are recorded **as written**, `${NAME}` placeholders included, never a
+  value: the values come from the variables store or the env file at the rollback, as at any deploy. Anyone who
+  can inspect the container (`docker inspect`, the status API's and Alloy's socket proxies) can read the files,
+  which are in git anyway, as they can already read its resolved environment.
+  **Only a version deployed by a `deploy.sh` with this record rolls back with its own files.** A container deployed
+  before it carries no record and rolls back with the files of the deploy that rolls back, as before, which the
+  log says (`recorded no Compose files`). So does one whose files are too big for the label (over 64 KiB once
+  compressed and encoded; real ones are a few KiB).
 - In `proxy` mode, nothing publishes a host port: only Traefik does.
 - Host names come from the env file (`PUBLIC_HOST`, `UI_HOST`), not hard-coded. For a site, `deploy.sh`
   also exports `YGG_PUBLIC_HOST`, `YGG_PUBLIC_PATH` and, for an `apex` site with a `host`, `YGG_APEX_HOST` (the name its

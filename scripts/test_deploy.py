@@ -5,8 +5,12 @@ bash and git do, without a Docker engine. They use heimdall-ui from the reposito
 catalog.yaml: in local (ports mode, always on) and in development (proxy mode, on demand).
 """
 
+import base64
+import gzip
+import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +20,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEPLOY = ROOT / "scripts" / "deploy.sh"
+RECORD = ROOT / "scripts" / "compose_record.py"
 STACK = "heimdall-ui"
 ENVIRONMENT = "local"
 ON_DEMAND = "development"
@@ -29,16 +34,21 @@ FAKE_DOCKER = textwrap.dedent(r"""
 
     if [[ "$1" == compose ]]; then
       shift
-      files=()
+      files=() project_dir=""
       while (($#)); do
         case $1 in
           --project-name | --env-file) shift 2 ;;
+          --project-directory) project_dir=$2; shift 2 ;;
           -f) files+=("$2"); shift 2 ;;
           *) break ;;
         esac
       done
       case "$1 ${2:-}" in
-        "config --services") cat "$state/services" ;;
+        "config --services")
+          # A Compose file a test wrote may name its services in a comment; else the test's list.
+          listed=$(sed -n 's/^# fake-services: //p' "${files[0]}")
+          if [[ -n "$listed" ]]; then tr ' ' '\n' <<<"$listed"; else cat "$state/services"; fi
+          ;;
         build*)
           # The build context is $APP_DIR in every stack file: record what is in it at build time.
           (cd "$APP_DIR" && find . -type f -not -path './.git/*' | sort) >"$state/build.files"
@@ -56,6 +66,10 @@ FAKE_DOCKER = textwrap.dedent(r"""
           echo "$count" >"$state/ups"
           # The labels file deploy.sh generates is always the last -f.
           cp "${files[-1]}" "$state/up$count.labels"
+          # Every other -f, as it was at the time, and the project directory.
+          rm -rf "$state/up$count.files" && mkdir "$state/up$count.files"
+          for ((i = 0; i < ${#files[@]} - 1; i++)); do cp "${files[i]}" "$state/up$count.files/$i"; done
+          echo "$project_dir" >"$state/up$count.project_dir"
           echo "$IMAGE_TAG" >"$state/up$count.tag"
           # What Compose would substitute into the stack files.
           printf '%s\n%s\n%s\n' "${YGG_PUBLIC_HOST-unset}" "${YGG_PUBLIC_PATH-unset}" "${YGG_APEX_HOST-unset}" >"$state/up$count.public"
@@ -193,6 +207,137 @@ class DeployTests(unittest.TestCase):
         self.assertIn('yggdrasil.version: "1.0.0"', labels)
         self.assertIn('yggdrasil.commit: "aaaaaaa"', labels)
         self.assertIn('yggdrasil.deployed_at: "2026-01-01T00:00:00Z"', labels)
+
+    # The Compose files a deployment was made with (scripts/compose_record.py), recorded on its containers so a
+    # rollback runs the previous image with them, not with the failed version's.
+
+    def record(self, base, files):
+        """A yggdrasil.compose label of `files` ({name: text}, in -f order) resolved against `base`."""
+        directory = self.temp / f"record-{len(list(self.temp.glob('record-*')))}"
+        directory.mkdir()
+        paths = []
+        for name, text in files.items():
+            (directory / name).write_text(text)
+            paths.append(str(directory / name))
+        result = subprocess.run([sys.executable, str(RECORD), "pack", base, *paths], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def recorded_label(self, number):
+        return re.findall(r'^      yggdrasil\.compose: "([^"]*)"$', self.read(f"up{number}.labels"), re.M)
+
+    def unpacked(self, value):
+        document = json.loads(gzip.decompress(base64.b64decode(value)))
+        return document["base"], [entry["text"] for entry in document["files"]]
+
+    def up_files(self, number):
+        directory = self.state / f"up{number}.files"
+        return [(directory / name).read_text() for name in sorted(os.listdir(directory), key=int)]
+
+    def test_given_a_deploy_when_labelled_then_its_compose_files_are_recorded_as_written(self):
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        values = self.recorded_label(1)
+        self.assertEqual(len(values), 1, self.read("up1.labels"))
+        base, texts = self.unpacked(values[0])
+        # heimdall-ui's service definition is yggdrasil's stacks/heimdall-ui.yml, then local's ports overlay:
+        # the files themselves, placeholders and all, never the values they resolve to.
+        self.assertEqual(base, "stacks")
+        self.assertEqual(texts, [(ROOT / "stacks" / f"{STACK}.yml").read_text(),
+                                 (ROOT / "stacks" / f"{STACK}.ports.yml").read_text()])
+        self.assertEqual(texts, self.up_files(1))
+        self.assertIn("${HEIMDALL_API_BASE_URL:?", texts[0])
+        self.assertNotIn("http://localhost:8080", values[0] + "".join(texts))
+
+    def given_a_failed_release_after(self, record):
+        self.given("ps", "c1 heimdall-ui:local-1.0.0-aaaaaaa")
+        labels = "version=1.0.0\ncommit=aaaaaaa\ndeployed_at=2026-01-01T00:00:00Z"
+        self.given("labels.c1", labels + (f"\ncompose={record}" if record is not None else ""))
+        self.given("up_results", "1\n0")
+
+    def test_given_a_recorded_deployment_when_the_release_fails_then_it_rolls_back_with_its_own_compose_files(self):
+        old = {"heimdall-ui.yml": "# fake-services: ui\nservices:\n  ui:\n    image: heimdall-ui:${IMAGE_TAG}\n"
+                                  "    environment:\n      PADDLE: ${HEIMDALL_PADDLE_ENVIRONMENT}\n",
+               "heimdall-ui.ports.yml": "services:\n  ui:\n    ports: [\"127.0.0.1:8081:8080\"]\n"}
+        record = self.record("stacks", old)
+        self.given_a_failed_release_after(record)
+        result = self.deploy()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.read("up2.tag").strip(), "local-1.0.0-aaaaaaa", result.stderr)
+        self.assertEqual(self.up_files(2), list(old.values()))
+        # stacks: the files' relative paths resolve under this run's yggdrasil stacks/, as at the first deploy.
+        self.assertEqual(self.read("up2.project_dir").strip(), str(ROOT / "stacks"))
+        self.assertIn("rolling back with the Compose files local-1.0.0-aaaaaaa was deployed with", result.stderr)
+        # The rollback's labels keep the record, so the next failed release comes back to these files too.
+        self.assertEqual(self.recorded_label(2), [record])
+        self.assertIn('yggdrasil.version: "1.0.0"', self.read("up2.labels"))
+        # The new release itself ran with this checkout's files, without a project directory of its own.
+        self.assertEqual(self.read("up1.project_dir").strip(), "")
+
+    def test_given_a_record_of_an_application_compose_file_when_rolling_back_then_it_resolves_under_the_checkout(self):
+        text = "# fake-services: ui\nservices:\n  ui:\n    build: .\n"
+        self.given_a_failed_release_after(self.record("app", {"docker-compose.yml": text}))
+        result = self.deploy()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.read("up2.project_dir").strip(), str(self.app), result.stderr)
+        self.assertEqual(self.up_files(2), [text])
+
+    def test_given_a_service_only_the_failed_release_had_when_rolling_back_then_it_is_removed(self):
+        # The failed release added a worker; the deployment it replaced had none. The rollback's labels name only
+        # the old services, and --remove-orphans takes the worker away rather than leaving it crash-looping.
+        self.given("services", "ui\nworker")
+        self.given_a_failed_release_after(self.record("stacks", {"heimdall-ui.yml": "# fake-services: ui\nservices:\n  ui: {}\n"}))
+        result = self.deploy()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("  worker:", self.read("up1.labels"))
+        self.assertIn("  ui:", self.read("up2.labels"), result.stderr)
+        self.assertNotIn("worker", self.read("up2.labels"))
+        ups = self.compose_calls("up")
+        self.assertEqual(len(ups), 2)
+        self.assertIn("--remove-orphans", ups[1])
+
+    def test_given_a_deployment_from_before_records_when_the_release_fails_then_it_rolls_back_as_before(self):
+        self.given_a_failed_release_after(None)
+        result = self.deploy()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.read("up2.tag").strip(), "local-1.0.0-aaaaaaa", result.stderr)
+        self.assertIn("local-1.0.0-aaaaaaa recorded no Compose files (deployed before deploy.sh kept them); "
+                      "rolling back with this deploy's files", result.stderr)
+        self.assertEqual(self.up_files(2), self.up_files(1))
+        self.assertEqual(self.read("up2.project_dir").strip(), "")
+        self.assertNotIn("--remove-orphans", self.compose_calls("up")[1])
+        self.assertEqual(self.recorded_label(2), [])
+
+    def test_given_a_record_that_does_not_decode_when_the_release_fails_then_it_rolls_back_as_before(self):
+        self.given_a_failed_release_after("bm90IGd6aXA=")
+        result = self.deploy()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.read("up2.tag").strip(), "local-1.0.0-aaaaaaa", result.stderr)
+        self.assertIn("could not read the Compose files local-1.0.0-aaaaaaa was deployed with", result.stderr)
+        self.assertIn("rolling back with this deploy's files", result.stderr)
+        self.assertEqual(self.up_files(2), self.up_files(1))
+        self.assertNotIn("--remove-orphans", self.compose_calls("up")[1])
+
+    def test_given_compose_files_too_big_for_a_label_when_deployed_then_it_deploys_without_a_record(self):
+        copy = self.temp / "copy"
+        (copy / "scripts").mkdir(parents=True)
+        (copy / "stacks").mkdir()
+        for name in ("deploy.sh", "catalog.py", "compose_record.py"):
+            shutil.copy(ROOT / "scripts" / name, copy / "scripts" / name)
+        shutil.copy(ROOT / "catalog.yaml", copy / "catalog.yaml")
+        for stack_file in (ROOT / "stacks").glob(f"{STACK}*.yml"):
+            shutil.copy(stack_file, copy / "stacks" / stack_file.name)
+        # Comments that do not compress: the record would be over 64 KiB.
+        with open(copy / "stacks" / f"{STACK}.yml", "a") as handle:
+            handle.write("".join(f"# {os.urandom(48).hex()}\n" for _ in range(2000)))
+        result = subprocess.run(["bash", str(copy / "scripts" / "deploy.sh"), ENVIRONMENT, STACK, str(self.app),
+                                 f"2.0.0-{self.commit}"],
+                                env=dict(self.env, PROJECT_UNDER_TEST=f"{STACK}-{ENVIRONMENT}"),
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not recording the Compose files", result.stderr)
+        self.assertEqual(self.recorded_label(1), [])
+        self.assertEqual(self.read("ups").strip(), "1")
 
     def test_given_a_previous_deployment_when_deployed_then_the_log_says_running_or_stopped(self):
         for state, word in (("running", "running"), ("exited", "stopped")):
@@ -463,7 +608,7 @@ class DeployTests(unittest.TestCase):
         copy = self.temp / "copy"
         (copy / "scripts").mkdir(parents=True)
         (copy / "stacks").mkdir()
-        for name in ("deploy.sh", "catalog.py"):
+        for name in ("deploy.sh", "catalog.py", "compose_record.py"):
             shutil.copy(ROOT / "scripts" / name, copy / "scripts" / name)
         for stack_file in (ROOT / "stacks").glob(f"{STACK}*.yml"):
             shutil.copy(stack_file, copy / "stacks" / stack_file.name)
@@ -492,7 +637,7 @@ class DeployTests(unittest.TestCase):
         copy = self.temp / "copy"
         (copy / "scripts").mkdir(parents=True)
         (copy / "stacks").mkdir()
-        for name in ("deploy.sh", "catalog.py"):
+        for name in ("deploy.sh", "catalog.py", "compose_record.py"):
             shutil.copy(ROOT / "scripts" / name, copy / "scripts" / name)
         for stack_file in (ROOT / "stacks").glob(f"{STACK}*.yml"):
             shutil.copy(stack_file, copy / "stacks" / stack_file.name)

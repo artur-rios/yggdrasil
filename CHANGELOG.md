@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **A rollback runs the previous version with the Compose files that deployed it.** `deploy.sh` rolled back to
+  the previous image with the failed version's files: when heimdall-api 9.0.0 failed its health check in
+  homologation, 8.5.1 came back with 9.0.0's `docker-compose.yml`, which no longer passed `HEIMDALL_PADDLE_*`, and
+  the rollback failed too. Every deploy now records its Compose files, as written (placeholders, never values), on
+  its containers (label `yggdrasil.compose`, `scripts/compose_record.py`), and a rollback runs them, their
+  relative paths resolved as then, removing a service only the failed version had. Anyone who can inspect a
+  container can read its files. See [docs/setup.md](docs/setup.md#4-write-the-stack-files). **Upgrading:**
+  nothing to do, but only versions deployed after this release roll back with their own files: a container
+  deployed before it rolls back as before, which the log says (`recorded no Compose files`).
+
 ## [0.21.6] - 2026-12-16
 
 ### Changed
