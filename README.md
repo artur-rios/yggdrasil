@@ -232,6 +232,7 @@ one-server layout on real hardware:
 | `scripts/host.sh` | The host operations `ygg` runs: check, install, add an application, status, configuration, deploys, environments |
 | `scripts/vars.py` | The variables store: layers, references, encryption, history, import and backup, behind `ygg vars` ([docs/variables.md](docs/variables.md)) |
 | `scripts/deploy.sh` | Build, label, deploy, health-wait and roll back one application in one environment, as the Compose project `<application>-<environment>`. Jenkins runs it; so can you |
+| `scripts/compose_record.py` | Packs the Compose files of a deployment into its containers' `yggdrasil.compose` label, and unpacks them for `deploy.sh`'s rollback |
 | `scripts/catalog.py` | Validates the catalog and resolves each application's environment options |
 | `scripts/platform.sh` | Brings a host's platform up or down: one per host, for all its environments |
 | `scripts/forge.sh` | The git server's side of a release, the same commands on Forgejo and GitHub: set and read statuses, merge, tag, create, upload and publish releases, delete the branch ([docs/setup.md](docs/setup.md#the-git-server-commands)) |
