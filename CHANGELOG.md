@@ -7,11 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Fixed
-
-- **fortuna-api's `native-android` check runs.** fortuna-api declares it in its `yggdrasil.yml` (the native core
-  for Android, arm64-v8a and x86_64), but its catalog entry did not list it, so the pipeline skipped it with
-  "not in any catalog entry of fortuna-api: it never runs". The entry now lists it beside `native-build`.
+## [0.21.8] - 2026-12-19
 
 ### Removed
 
@@ -20,6 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   bills through Moneta, learns from the API whether billing is on, and has no billing build setting. Remove them
   from each environment's store with `ygg vars unset heimdall-ui@<env> <NAME>` once heimdall-ui 5.0 is deployed;
   until then they are unused build arguments.
+
+### Fixed
+
+- **fortuna-api's `native-android` check runs.** fortuna-api declares it in its `yggdrasil.yml` (the native core
+  for Android, arm64-v8a and x86_64), but its catalog entry did not list it, so the pipeline skipped it with
+  "not in any catalog entry of fortuna-api: it never runs". The entry now lists it beside `native-build`.
 
 ## [0.21.7] - 2026-12-18
 
@@ -2235,7 +2237,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.7...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.8...HEAD
+[0.21.8]: https://github.com/artur-rios/yggdrasil/compare/v0.21.7...v0.21.8
 [0.21.7]: https://github.com/artur-rios/yggdrasil/compare/v0.21.6...v0.21.7
 [0.21.6]: https://github.com/artur-rios/yggdrasil/compare/v0.21.5...v0.21.6
 [0.21.5]: https://github.com/artur-rios/yggdrasil/compare/v0.21.4...v0.21.5
