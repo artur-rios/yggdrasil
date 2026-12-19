@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.9] - 2026-12-19
+
+### Added
+
+- **fortuna-ui's release build may bind an Android signing key.** Its catalog entry lists three
+  `releaseCredentials`: `fortuna-ui-android-keystore`, `fortuna-ui-android-keystore-password` and
+  `fortuna-ui-android-key-alias` (no key password: the keystore is PKCS12, whose key shares its password).
+  [hosts.md](docs/hosts.md#repository-credentials) has their rows. **Upgrading:** create the three files in
+  `JENKINS_CREDENTIALS_DIR` only after this release is on `/opt/yggdrasil`: `platform.sh up` refuses a credential
+  file the catalog does not list.
+
 ## [0.21.8] - 2026-12-19
 
 ### Removed
@@ -2237,7 +2248,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.8...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.9...HEAD
+[0.21.9]: https://github.com/artur-rios/yggdrasil/compare/v0.21.8...v0.21.9
 [0.21.8]: https://github.com/artur-rios/yggdrasil/compare/v0.21.7...v0.21.8
 [0.21.7]: https://github.com/artur-rios/yggdrasil/compare/v0.21.6...v0.21.7
 [0.21.6]: https://github.com/artur-rios/yggdrasil/compare/v0.21.5...v0.21.6
