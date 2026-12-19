@@ -528,10 +528,11 @@ systems:
         detailedHealth: http://fortuna-api:9464/internal/health
         integrations: [{ system: heimdall, check: Heimdall }]
         host: fortuna-api
-        # native-msrv and native-build: the native core on Linux, path-filtered. Its Windows
-        # build stays on GitHub Actions, path-filtered too, so it is waited for when it runs and never
-        # required (no actionsChecks).
-        checks: [native-msrv, audit, docker, test, native-build]
+        # native-msrv and native-build: the native core on Linux, path-filtered; native-android: the
+        # same core for Android (arm64-v8a, x86_64), path-filtered too. Its Windows build stays on
+        # GitHub Actions, path-filtered, so it is waited for when it runs and never required (no
+        # actionsChecks).
+        checks: [native-msrv, audit, docker, test, native-build, native-android]
         credentials: [reportgenerator-license]
         environments:
           local: {}
