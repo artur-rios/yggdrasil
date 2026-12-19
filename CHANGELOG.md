@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **fortuna-api's `native-android` check runs.** fortuna-api declares it in its `yggdrasil.yml` (the native core
+  for Android, arm64-v8a and x86_64), but its catalog entry did not list it, so the pipeline skipped it with
+  "not in any catalog entry of fortuna-api: it never runs". The entry now lists it beside `native-build`.
+
 ### Removed
 
 - `stacks/heimdall-ui.yml` no longer passes `HEIMDALL_BILLING_PROVIDER`, `HEIMDALL_PADDLE_CLIENT_TOKEN` and
