@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **fortuna-api's `native-web` check runs.** fortuna-api declares it in its `yggdrasil.yml` (the native core built
+  for browsers, then smoke-tested in Chromium, Firefox and WebKit in Playwright's image), and its catalog entry now
+  lists it beside `native-android`, so the pipeline runs it instead of skipping it.
+
 ## [0.21.9] - 2026-12-19
 
 ### Added
