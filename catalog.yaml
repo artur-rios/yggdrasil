@@ -546,6 +546,12 @@ systems:
         host: fortuna
         checks:
           [header-drift, analyze-and-test, bindings-drift, api-client-drift]
+        # The Android package of a release is signed on the release agent. One password: the keystore is
+        # PKCS12, whose key shares the keystore's password, so there is no key-password credential.
+        releaseCredentials:
+          - fortuna-ui-android-keystore
+          - fortuna-ui-android-keystore-password
+          - fortuna-ui-android-key-alias
         environments:
           local: {}
           development: {}
