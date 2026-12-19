@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **fortuna-ui's release build may bind an Android signing key.** Its catalog entry lists three
+  `releaseCredentials`: `fortuna-ui-android-keystore`, `fortuna-ui-android-keystore-password` and
+  `fortuna-ui-android-key-alias` (no key password: the keystore is PKCS12, whose key shares its password).
+  [hosts.md](docs/hosts.md#repository-credentials) has their rows. **Upgrading:** create the three files in
+  `JENKINS_CREDENTIALS_DIR` only after this release is on `/opt/yggdrasil`: `platform.sh up` refuses a credential
+  file the catalog does not list.
+
 ## [0.21.8] - 2026-12-19
 
 ### Removed
