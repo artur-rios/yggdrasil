@@ -37,6 +37,11 @@
       "enabled": false
     },
     {
+      "description": "Dart Sass stays on 1.x until the docs sites' styles build on 2.x: remove this rule then. Bootstrap 5.3, which Docsy's styles build on, still calls the global color functions Dart Sass 2 removed, so every Hugo site fails to build (heimdall-docs #36: Undefined operation \"red(#0d6efd) > 0\"). It holds the npm package the sites compile with and the binary pinned in Dockerfiles with a `# renovate:` comment.",
+      "matchPackageNames": ["sass-embedded", "sass/dart-sass"],
+      "allowedVersions": "<2"
+    },
+    {
       "matchManagers": ["nuget"],
       "matchPackageNames": ["ArturRios.*"],
       "groupName": "arturrios"
