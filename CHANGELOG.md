@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Renovate holds Dart Sass below 2.** Bootstrap 5.3, which Docsy's styles build on, still calls the global color
+  functions Dart Sass 2 removed, so the sass-embedded 2 updates broke every docs site's build (heimdall-docs #36,
+  alexandria-docs #21, cerberus-docs #15, fortuna-docs #23). The shared preset (`renovate/default.json`) now keeps
+  `sass-embedded` and the `sass/dart-sass` binary on 1.x, and closes those pull requests; minors and patches of 1.x
+  still come. The rule comes out once the sites build on 2.x.
+
 ## [0.21.10] - 2026-12-19
 
 ### Added

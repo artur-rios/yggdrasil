@@ -776,6 +776,13 @@ class RenovatePresetTests(unittest.TestCase):
         self.assertEqual(groups["arturrios"], ["ArturRios.*"])
         self.assertEqual(groups["test-tooling"], ["xunit*", "coverlet.*"])
 
+    def test_given_dart_sass_2_when_the_preset_is_read_then_sass_stays_below_2(self):
+        # Bootstrap 5.3, which Docsy's styles build on, calls the global color functions Dart Sass 2 removed
+        # (heimdall-docs #36: Undefined operation "red(#0d6efd) > 0"), so every docs site fails to build on 2.x.
+        holds = [rule for rule in self.preset["packageRules"] if rule.get("allowedVersions") == "<2"]
+        self.assertEqual(len(holds), 1)
+        self.assertEqual(holds[0]["matchPackageNames"], ["sass-embedded", "sass/dart-sass"])
+
     def test_given_the_renovate_preset_when_its_image_regex_runs_then_a_pinned_image_line_matches(self):
         manager = self.manager()
         self.assertEqual(manager["customType"], "regex")
