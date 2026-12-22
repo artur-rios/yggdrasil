@@ -26,7 +26,8 @@ from test_edge import ComposeLoader
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 SCRIPT = SCRIPTS / "postgres-upgrade.sh"
 STACKS = SCRIPTS.parent / "stacks"
-DATABASE_STACKS = ("heimdall-api.proxy.yml", "fortuna-api.proxy.yml", "moneta-api.proxy.yml")
+DATABASE_STACKS = ("heimdall-api.proxy.yml", "fortuna-api.proxy.yml", "moneta-api.proxy.yml",
+                   "mosaic-api.proxy.yml")
 PASSWORD = "s3cret-superuser-password"
 
 FAKE_DOCKER = r"""

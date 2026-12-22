@@ -1171,7 +1171,7 @@ class RealCatalogTests(unittest.TestCase):
                 if deciding["kind"] == "repository":
                     had = any(job.startswith("branch-policy.yml/") for job, _ in self.rows[name]["jobs"])
                     # A repository created on Forgejo after the move had no GitHub workflow to go by: its row's
-                    # Branch model, written by hand, is the decision (mosaic-api and mosaic-ui: release).
+                    # Branch model, written by hand, is the decision (the dotnet-billing libraries: release).
                     created_here = self.rows[name]["github"] == "not on GitHub Actions"
                     expected = self.rows[name]["model"] if created_here else ("release" if had else "basic")
                     self.assertEqual(deciding["entry"]["rules"], expected)

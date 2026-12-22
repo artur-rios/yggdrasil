@@ -1,0 +1,29 @@
+# mosaic-ui in proxy environments: routed by Traefik at UI_HOST. Unlike fortuna-ui, nothing of the API is
+# served under this host: the web version calls mosaic-api at its own host (stacks/mosaic-api.proxy.yml).
+#
+# The middleware is secure-headers-ui, which sets no Content Security Policy: the image's nginx sends the
+# app's own (mosaic-ui's apps/app/web/nginx.conf), which allows connections to mosaic-api's origin. A second
+# policy from here would be enforced too, and would block them.
+#
+# Named after the environment, from YGG_ENVIRONMENT (exported by scripts/deploy.sh), so that
+# several environments can share one host: the alias mosaic-ui.<environment> and the router and
+# service mosaic-ui-<environment>. The labels are a list because Compose substitutes variables in
+# values only.
+
+services:
+  ui:
+    networks:
+      edge:
+        # How the status API reaches its health check (catalog.yaml, qualified with the environment).
+        aliases: ["mosaic-ui.${YGG_ENVIRONMENT:?YGG_ENVIRONMENT is set by scripts/deploy.sh}"]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=edge
+      - traefik.http.routers.mosaic-ui-${YGG_ENVIRONMENT}.rule=Host(`${UI_HOST:?set UI_HOST in the env file}`)
+      - traefik.http.routers.mosaic-ui-${YGG_ENVIRONMENT}.entrypoints=websecure
+      - traefik.http.routers.mosaic-ui-${YGG_ENVIRONMENT}.middlewares=secure-headers-ui@file
+      - traefik.http.services.mosaic-ui-${YGG_ENVIRONMENT}.loadbalancer.server.port=8080
+
+networks:
+  edge:
+    external: true

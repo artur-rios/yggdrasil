@@ -1,0 +1,80 @@
+# mosaic-api: what `ygg setup mosaic-api <environment>` proposes beyond its stack files (docs/variables.md,
+# "Description files"). The variables themselves come from mosaic-api's own docker-compose.yml (its checkout under
+# the apps directory) and stacks/mosaic-api.proxy.yml; mosaic-api's README ("Configuration") says what each one
+# means. Never put a secret here: generate it.
+variables:
+  # Heimdall: the Mosaic scope, created by hand in this environment's Heimdall.
+  MOSAIC_HEIMDALL_SCOPE_ID:
+    hint: The id of Heimdall's Mosaic scope in this environment (InviteOnly, owned by the service's owner; mosaic-api's README, "Heimdall's Mosaic scope").
+  MOSAIC_HEIMDALL_TOKEN_ISSUER:
+    value: ${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_ISSUER}
+  MOSAIC_HEIMDALL_TOKEN_AUDIENCE:
+    value: ${ref:heimdall-api:HEIMDALL_AUTH_TOKEN_AUDIENCE}
+  MOSAIC_HEIMDALL_BASE_URL:
+    value: http://heimdall-api.{environment}:8080/
+  MOSAIC_HEIMDALL_JWKS_URL:
+    value: http://heimdall-api.{environment}:8080/.well-known/jwks.json
+  MOSAIC_HEIMDALL_CALLER_KEY:
+    hint: One of heimdall-api@<environment>'s HEIMDALL_TRUSTED_CALLER_KEYS (at least 32 characters), so Heimdall counts sign-in attempts per person rather than per server; leave it empty otherwise.
+    ask: optional
+
+  # The server's own device sessions. Keep a copy in your password manager
+  # (ygg vars get mosaic-api@<environment> MOSAIC_AUTH_SIGNING_KEY --reveal).
+  MOSAIC_AUTH_SIGNING_KEY:
+    generate: base64:48
+    hint: Signs the devices' session tokens; a new one signs every device out.
+
+  # Payments through this environment's Moneta: the integration "Mosaic", created by hand in it. Optional to the
+  # server, which runs without payments, so each is marked to be asked anyway: the hosted service takes payments.
+  MOSAIC_PAYMENTS_ENABLED:
+    value: "true"
+    ask: optional
+  MOSAIC_MONETA_BASE_URL:
+    value: https://{host:moneta-api}
+    ask: optional
+  MOSAIC_MONETA_API_KEY:
+    hint: The API key of the "Mosaic" integration in this environment's Moneta, shown once when it was created.
+    ask: optional
+  MOSAIC_MONETA_WEBHOOK_SECRET:
+    hint: The signing secret (whsec_...) of that integration's webhook endpoint, https://<mosaic-api's host>/api/billing/events, shown once when it was created.
+    ask: optional
+  MOSAIC_MONETA_PRICE_IDS:
+    hint: "sync:<monthly>:<yearly>,syncplus:<monthly>:<yearly>,syncpro:<monthly>:<yearly>: the price ids of Mosaic's plans in this environment's Moneta (GET /api/v1/products with the integration's key)."
+    ask: optional
+  MOSAIC_MONETA_SUCCESS_URL:
+    value: https://{host:mosaic-ui}/subscribed
+    ask: optional
+  MOSAIC_MONETA_CANCEL_URL:
+    value: https://{host:mosaic-ui}/checkout-closed
+    ask: optional
+  MOSAIC_MONETA_RETURN_URL:
+    value: https://{host:mosaic-ui}/billing-done
+    ask: optional
+
+  # The stack's own PostgreSQL (stacks/mosaic-api.proxy.yml).
+  DB_SUPERUSER_PASSWORD:
+    generate: hex:24
+    hint: Set it before the first deploy; the database volume is initialised with it.
+  MOSAIC_DATA_CONNECTIONSTRING:
+    value: Host=db;Port=5432;Database=mosaic;Username=mosaic;Password={generate:hex:24}
+    hint: "A new database volume gets the role and the database from this string at the first deploy (mosaic-db-init in stacks/mosaic-api.proxy.yml)."
+  # Read only when MOSAIC_DATA_CONNECTIONSTRING is unset (mosaic-api's docker-compose.yml builds the string from them
+  # then), but ygg setup counts them as required: leave them empty.
+  DB_USER:
+    hint: Not used while MOSAIC_DATA_CONNECTIONSTRING is set; leave it empty.
+  DB_PASSWORD:
+    hint: Not used while MOSAIC_DATA_CONNECTIONSTRING is set; leave it empty.
+
+  # The web version, which calls the API across origins (optional to the server, needed here).
+  MOSAIC_CORS_ORIGINS:
+    value: https://{host:mosaic-ui}
+    ask: optional
+
+  # Optional, walked without --all.
+  ASPNETCORE_ENVIRONMENT:
+    value: { development: Development, homologation: Staging, production: Production }
+    ask: optional
+  MOSAIC_TRUSTED_PROXIES:
+    value: 172.16.0.0/12
+    hint: Traefik's Docker networks, so the rate limits count the real caller.
+    ask: optional
