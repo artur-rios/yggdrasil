@@ -1,0 +1,18 @@
+# mosaic-ui: what `ygg setup mosaic-ui <environment>` proposes beyond its stack files (docs/variables.md,
+# "Description files"). The VITE_* values are compiled into the public bundle: no secrets.
+variables:
+  UI_HOST:
+    value: "{host}"
+  VITE_MOSAIC_API_URL:
+    value: https://{host:mosaic-api}
+  # The drives' public client ids; empty, the app says that drive is not configured.
+  VITE_GOOGLE_CLIENT_ID:
+    ask: optional
+    hint: The Google OAuth client id of Mosaic's Google Drive sign-in, if it has one; leave it empty otherwise.
+  VITE_DROPBOX_APP_KEY:
+    secret: false
+    ask: optional
+    hint: The app key of Mosaic's Dropbox app, if it has one; leave it empty otherwise.
+  VITE_MICROSOFT_CLIENT_ID:
+    ask: optional
+    hint: The Microsoft Entra application id of Mosaic's OneDrive sign-in, if it has one; leave it empty otherwise.

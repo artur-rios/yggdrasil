@@ -1,0 +1,185 @@
+# mosaic-api in proxy environments: an overlay applied on top of the repository's own docker-compose.yml by
+# scripts/deploy.sh. It changes how the API is reached: no host port (Traefik is the only way in), the edge and
+# telemetry networks, and the router. And it adds the API's database, which the repository's file leaves to the
+# host (below, "The database").
+#
+# Several environments can run on one host, so everything shared between their containers is named
+# after the environment, from YGG_ENVIRONMENT (exported by deploy.sh; a docker compose run without it
+# stops, saying so):
+#   network alias   mosaic-api.<environment>, e.g. mosaic-api.production, on edge and telemetry
+#   Traefik         router and service mosaic-api-<environment>
+# The labels are a list, not a mapping, because Compose substitutes variables in values only.
+#
+# One router: PUBLIC_HOST, the API's own host name. Everything the API serves is reached there: the apps' sync
+# and account API for the desktop, mobile and CLI clients, the web version, which calls it across origins
+# (MOSAIC_CORS_ORIGINS names mosaic-ui's host), and Moneta's events (/api/billing/events). Unlike fortuna-api there
+# is no same-origin router under the UI's host: mosaic-ui's VITE_MOSAIC_API_URL is this host, and its Content
+# Security Policy allows connections to it alone.
+#
+# /metrics and /internal/health are on port 9464, which is on neither the router nor the host:
+# Prometheus and the status API reach it over the telemetry network as mosaic-api.<environment>:9464.
+#
+# mosaic-api reaches heimdall-api over the edge network, at its environment's alias
+# (MOSAIC_HEIMDALL_BASE_URL=http://heimdall-api.<environment>:8080/), never through its public host and Traefik,
+# as fortuna-api does (stacks/fortuna-api.proxy.yml). Moneta it reaches at moneta-api's public host
+# (MOSAIC_MONETA_BASE_URL=https://moneta-api<suffix>.<domain>), as any app that bills through it.
+#
+# The database: PostgreSQL in its own container, `db`, as moneta-api's (stacks/heimdall-api.proxy.yml says why each
+# line is there): the volume mosaic-api-<environment>_db, Host=db in MOSAIC_DATA_CONNECTIONSTRING, and
+# DB_SUPERUSER_PASSWORD. On a new volume, mosaic-db-init (below) creates the API's role and database from
+# MOSAIC_DATA_CONNECTIONSTRING. The image applies the migrations before the API starts (MOSAIC_RUN_MIGRATIONS,
+# true by default). The repository's file keeps the items' encrypted contents in the volume
+# mosaic-api-<environment>_storage, which belongs with the database: backup.sh dumps both every night once their
+# items are in backup.conf (`postgres mosaic-api-<environment>-db-1 postgres` and
+# `volume mosaic-api-<environment>_storage`, docs/hosts.md), and mosaic-api's
+# docs/operations/backup-and-restore.md is their restore.
+
+services:
+  api:
+    ports: !reset []
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      default: {}
+      edge:
+        aliases: ["mosaic-api.${YGG_ENVIRONMENT:?YGG_ENVIRONMENT is set by scripts/deploy.sh}"]
+      telemetry:
+        aliases: ["mosaic-api.${YGG_ENVIRONMENT:?YGG_ENVIRONMENT is set by scripts/deploy.sh}"]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=edge
+      - traefik.http.routers.mosaic-api-${YGG_ENVIRONMENT}.rule=Host(`${PUBLIC_HOST:?set PUBLIC_HOST in the env file}`)
+      - traefik.http.routers.mosaic-api-${YGG_ENVIRONMENT}.entrypoints=websecure
+      - traefik.http.routers.mosaic-api-${YGG_ENVIRONMENT}.middlewares=secure-headers@file
+      - traefik.http.routers.mosaic-api-${YGG_ENVIRONMENT}.service=mosaic-api-${YGG_ENVIRONMENT}
+      - traefik.http.services.mosaic-api-${YGG_ENVIRONMENT}.loadbalancer.server.port=8080
+
+  db:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    # The image keeps its data in /var/lib/postgresql/<major>/docker: the volume is the parent, so the data of a new
+    # major version sits next to the old one's. Guarded: on a volume that holds an older version's data and not this
+    # one's, the image would initialise an empty database next to it, and the application would start on that. It
+    # refuses instead, until scripts/postgres-upgrade.sh moved the data (docs/hosts.md, "Upgrading PostgreSQL"), which
+    # marks the new version's directory when it finished.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        older=""
+        for version in /var/lib/postgresql/*/docker/PG_VERSION; do
+          if [ -f "$$version" ] && [ "$$version" != "$$PGDATA/PG_VERSION" ]; then older="$$older $$version"; fi
+        done
+        if [ -n "$$older" ] && [ ! -f "$$PGDATA/PG_VERSION" ]; then
+          echo "db: this volume holds an older PostgreSQL's data ($$older) and none of this version's: move it with yggdrasil's scripts/postgres-upgrade.sh upgrade" >&2
+          exit 1
+        fi
+        if [ -n "$$older" ] && ! ls "$${PGDATA%/*}"/upgraded-from-* > /dev/null 2>&1; then
+          echo "db: this version's data comes from an upgrade that did not finish: run yggdrasil's scripts/postgres-upgrade.sh upgrade --retry" >&2
+          exit 1
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - db-guard
+    command: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in the env file}
+      # Read only by mosaic-db-init below, on a new volume, to create the API's role and database.
+      MOSAIC_DATA_CONNECTIONSTRING: ${MOSAIC_DATA_CONNECTIONSTRING:?set MOSAIC_DATA_CONNECTIONSTRING in the env file}
+    configs:
+      - source: mosaic-db-init
+        target: /docker-entrypoint-initdb.d/10-mosaic-role.sh
+        mode: 0555
+    volumes:
+      - db:/var/lib/postgresql
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username", "postgres", "--host", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+volumes:
+  db:
+
+configs:
+  # Run by PostgreSQL's image once, when it initialises an empty volume (an existing one never runs it): creates the
+  # role and the database MOSAIC_DATA_CONNECTIONSTRING names, so a new environment's first deploy needs no psql by
+  # hand. It reads Host, Database, Username and Password (keys in any case, `key=value` entries separated by `;`), and
+  # acts only when Host is db. Anything it can't use, it names in one log line and skips, and a failure leaves the
+  # database starting: the image never retries an init script, and the API's own error then says the role is
+  # missing. The password is never printed. Whether the image runs it or sources it, it ends without exiting, and
+  # nothing in it can stop the image's own entrypoint. ($$ is Compose's escaped dollar.)
+  mosaic-db-init:
+    content: |
+      #!/bin/sh
+      mosaic_db_init() {
+        # shellcheck disable=SC3043 # local: both shells the image runs it with, dash and bash, have it
+        local entry key value host="" database="" username="" password="" quoted=""
+        if [ -z "$${MOSAIC_DATA_CONNECTIONSTRING:-}" ]; then
+          echo "mosaic-db-init: skipped: MOSAIC_DATA_CONNECTIONSTRING is empty"
+          return 0
+        fi
+        while IFS= read -r entry; do
+          case $$entry in *=*) ;; *) continue ;; esac
+          key=$$(printf '%s' "$${entry%%=*}" | tr -d ' \t' | tr '[:upper:]' '[:lower:]')
+          value=$$(printf '%s' "$${entry#*=}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$$//')
+          case $$value in \"*|\'*) quoted="$$quoted $$key" ;; esac
+          case $$key in
+            host) host=$$value ;;
+            database) database=$$value ;;
+            username) username=$$value ;;
+            password) password=$$value ;;
+          esac
+        done <<EOF
+      $$(printf '%s\n' "$$MOSAIC_DATA_CONNECTIONSTRING" | tr ';' '\n')
+      EOF
+        if [ -n "$$quoted" ]; then
+          echo "mosaic-db-init: skipped: quoted values aren't read ($$quoted); create the role and the database by hand"
+          return 0
+        fi
+        if [ "$$host" != db ]; then
+          echo "mosaic-db-init: skipped: the connection string's Host is '$$host', not db"
+          return 0
+        fi
+        for key in Database Username Password; do
+          case $$key in
+            Database) value=$$database ;;
+            Username) value=$$username ;;
+            Password) value=$$password ;;
+          esac
+          if [ -z "$$value" ]; then
+            echo "mosaic-db-init: skipped: the connection string has no $$key"
+            return 0
+          fi
+        done
+        # psql's own variables quote the names and the password. Neither side may echo the statement, which holds the
+        # password: psql's messages are not shown, and log_min_error_statement=panic keeps the server from logging a
+        # failing statement (a role that already exists, a reserved name) to the container's log.
+        if printf '%s\n' 'CREATE ROLE :"u" LOGIN PASSWORD :'"'"'p'"'"';' 'CREATE DATABASE :"d" OWNER :"u";' \
+          | PGOPTIONS='-c log_min_error_statement=panic' psql -v ON_ERROR_STOP=1 --no-psqlrc --quiet --username "$${POSTGRES_USER:-postgres}" --dbname postgres \
+              -v u="$$username" -v p="$$password" -v d="$$database" > /dev/null 2>&1; then
+          echo "mosaic-db-init: created the role $$username and the database $$database"
+        else
+          echo "mosaic-db-init: could not create the role $$username and the database $$database; create them by hand"
+        fi
+        return 0
+      }
+      mosaic_db_init || true
+
+networks:
+  edge:
+    external: true
+  telemetry:
+    external: true

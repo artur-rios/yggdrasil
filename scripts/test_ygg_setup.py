@@ -608,7 +608,7 @@ class CommandTests(WalkFixture):
 
 class ShippedDescriptionTests(Scratch):
     def test_given_the_shipped_descriptions_when_loaded_for_every_environment_then_they_are_valid_and_cover_every_required_variable(self):
-        for app in ("moneta-api", "moneta-ui"):
+        for app in ("moneta-api", "moneta-ui", "mosaic-api", "mosaic-ui"):
             self.assertTrue(setup.description_path(self.ctx, app).is_file(), app)
             for env in ("development", "homologation", "production"):
                 with self.subTest(app=app, env=env):
@@ -635,6 +635,37 @@ class ShippedDescriptionTests(Scratch):
         self.assertEqual(proposal("ASPNETCORE_ENVIRONMENT").value, "Production")
         self.assertRegex(proposal("MONETA_DATA_CONNECTIONSTRING").value,
                          r"^Host=db;Port=5432;Database=moneta;Username=moneta;Password=[0-9a-f]{48}$")
+
+
+    def test_given_mosaic_api_in_homologation_when_proposed_then_its_hosts_and_generated_secrets_are_ready(self):
+        # mosaic-api's own docker-compose.yml reads most of its variables, and it is no checkout here: the
+        # proposals are asked for by name, as `ygg setup` does once the checkout is there.
+        described = setup.load_description(self.ctx, "mosaic-api", setup.stack_variables(self.ctx, "mosaic-api",
+                                                                                           "homologation"))
+
+        def proposal(name):
+            var = setup.Var(name, True, "", ("docker-compose.yml",))
+            return setup.propose(self.ctx, "mosaic-api", "homologation", var, described.get(name),
+                                 lambda app, env: {})
+
+        self.assertEqual(proposal("PUBLIC_HOST").value, "mosaic-api-hml.test.example.com")
+        self.assertEqual(proposal("MOSAIC_CORS_ORIGINS").value, "https://mosaic-hml.test.example.com")
+        self.assertEqual(proposal("MOSAIC_MONETA_BASE_URL").value, "https://moneta-api-hml.test.example.com")
+        self.assertEqual(proposal("MOSAIC_MONETA_SUCCESS_URL").value, "https://mosaic-hml.test.example.com/subscribed")
+        self.assertEqual(proposal("MOSAIC_HEIMDALL_BASE_URL").value, "http://heimdall-api.homologation:8080/")
+        self.assertEqual(proposal("MOSAIC_AUTH_SIGNING_KEY").shown, "(generated)")
+        self.assertRegex(proposal("MOSAIC_DATA_CONNECTIONSTRING").value,
+                         r"^Host=db;Port=5432;Database=mosaic;Username=mosaic;Password=[0-9a-f]{48}$")
+
+    def test_given_mosaic_ui_in_production_when_proposed_then_it_reaches_mosaic_api(self):
+        listed = setup.stack_variables(self.ctx, "mosaic-ui", "production")
+        described = setup.load_description(self.ctx, "mosaic-ui", listed)
+        by_name = {var.name: var for var in listed.variables}
+        proposed = {name: setup.propose(self.ctx, "mosaic-ui", "production", by_name[name], described.get(name),
+                                        lambda app, env: {}).value
+                    for name in ("UI_HOST", "VITE_MOSAIC_API_URL")}
+        self.assertEqual(proposed, {"UI_HOST": "mosaic.test.example.com",
+                                    "VITE_MOSAIC_API_URL": "https://mosaic-api.test.example.com"})
 
 
 if __name__ == "__main__":
