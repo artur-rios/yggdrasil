@@ -7,6 +7,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.11] - 2026-12-22
+
+### Added
+
+- **Mosaic is deployed: the `mosaic` system.** `mosaic-api` (host `mosaic-api`, its own PostgreSQL per environment,
+  metrics and detailed health on the private port 9464, integrations with Heimdall and Moneta) and `mosaic-ui`
+  (host `mosaic`, the web version) deploy to development, homologation and production, production behind the
+  approval (IR-22 of mosaic-docs' Operations & Infrastructure Document). Their `repositories` entries go: the
+  applications carry the same checks, and mosaic-ui the same seven releaseCredentials. mosaic-ui is no longer
+  released by the owner's tag: as an application, Jenkins tags `v*` once production is deployed, and that release
+  still publishes its installers, APK, CLI and update manifest. `stacks/mosaic-api.proxy.yml` overlays mosaic-api's
+  own `docker-compose.yml` and, like moneta-api's, its database creates the API's role and database from
+  `MOSAIC_DATA_CONNECTIONSTRING` on a new volume (`mosaic-db-init`); `stacks/mosaic-ui.yml` builds the web image
+  from the workspace's root (`apps/app/web/Dockerfile`). `ygg setup` describes both (`stacks/mosaic-*.vars.yml`).
+  **Upgrading:** needs mosaic-api's `docker-compose.yml` on its `develop` (mosaic-api #47) before its first deploy.
+  Apply the release rules again, since both repositories' `main` and tags become Jenkins' (`python3 scripts/rules.py
+  mosaic-api mosaic-ui`); pull and restart as in setup.md, "Where Jenkins and the hosts read the catalog"; set each
+  environment's variables (`ygg setup mosaic-api <environment>`, `ygg setup mosaic-ui <environment>`, or
+  `docs/examples/docker-desktop-and-vps/env/<environment>/mosaic-*.env.example`), with the Mosaic scope in that
+  environment's Heimdall and the "Mosaic" integration in its Moneta first. After each environment's first deploy,
+  add its `postgres mosaic-api-<environment>-db-1 postgres` and `volume mosaic-api-<environment>_storage` items to
+  `backup.conf`.
+
+### Changed
+
+- **Renovate holds Dart Sass below 2.** Bootstrap 5.3, which Docsy's styles build on, still calls the global color
+  functions Dart Sass 2 removed, so the sass-embedded 2 updates broke every docs site's build (heimdall-docs #36,
+  alexandria-docs #21, cerberus-docs #15, fortuna-docs #23). The shared preset (`renovate/default.json`) now keeps
+  `sass-embedded` and the `sass/dart-sass` binary on 1.x, and closes those pull requests; minors and patches of 1.x
+  still come. The rule comes out once the sites build on 2.x.
+
 ## [0.21.10] - 2026-12-19
 
 ### Added
@@ -2256,7 +2287,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.10...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.11...HEAD
+[0.21.11]: https://github.com/artur-rios/yggdrasil/compare/v0.21.10...v0.21.11
 [0.21.10]: https://github.com/artur-rios/yggdrasil/compare/v0.21.9...v0.21.10
 [0.21.9]: https://github.com/artur-rios/yggdrasil/compare/v0.21.8...v0.21.9
 [0.21.8]: https://github.com/artur-rios/yggdrasil/compare/v0.21.7...v0.21.8

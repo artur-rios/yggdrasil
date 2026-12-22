@@ -18,8 +18,8 @@ TECHCRAFTSMEN_DEV = ROOT / "platform" / "traefik" / "dynamic" / "techcraftsmen-d
 HEIMDALL_API_DOCS = ROOT / "platform" / "traefik" / "dynamic" / "heimdall-api-docs.yml"
 PLATFORM = ROOT / "platform" / "compose.yml"
 EXAMPLES = ROOT / "docs" / "examples" / "docker-desktop-and-vps" / "env"
-UI_STACKS = ("heimdall-ui.proxy.yml", "fortuna-ui.proxy.yml", "moneta-ui.proxy.yml")
-API_STACKS = ("heimdall-api.proxy.yml", "fortuna-api.proxy.yml", "moneta-api.proxy.yml")
+UI_STACKS = ("heimdall-ui.proxy.yml", "fortuna-ui.proxy.yml", "moneta-ui.proxy.yml", "mosaic-ui.proxy.yml")
+API_STACKS = ("heimdall-api.proxy.yml", "fortuna-api.proxy.yml", "moneta-api.proxy.yml", "mosaic-api.proxy.yml")
 INTERNAL_STACK = "hermes-api.proxy.yml"  # no public route, so no routers and no labels
 # The sites whose contact form posts to /api/contact: their stacks hand them their variables and limit that route.
 CONTACT_SITES = ("personal-page", "tech-craftsmen-company-page")
@@ -422,10 +422,13 @@ class EdgeTests(unittest.TestCase):
             with self.subTest(stack=stack):
                 db = yaml.load((STACKS / stack).read_text(), Loader=ComposeLoader)["services"]["db"]
                 environment = dict(db["environment"])
-                # moneta-api's database also reads the API's connection string, to create its role on a new
-                # volume (test_moneta_db_role pins that); nothing else is handed to any of them.
+                # moneta-api's and mosaic-api's databases also read the API's connection string, to create its
+                # role on a new volume (test_moneta_db_role and test_mosaic_db_role pin that); nothing else is
+                # handed to any of them.
                 if stack == "moneta-api.proxy.yml":
                     environment.pop("MONETA_DATA_CONNECTIONSTRING")
+                if stack == "mosaic-api.proxy.yml":
+                    environment.pop("MOSAIC_DATA_CONNECTIONSTRING")
                 self.assertEqual(environment,
                                  {"POSTGRES_PASSWORD": "${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in the env file}"})
                 # Over TCP: the socket answers during the image's first initialisation too.

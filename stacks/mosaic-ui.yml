@@ -1,0 +1,33 @@
+# mosaic-ui, in the `mosaic` system of catalog.yaml: the web version, the app's progressive web app build and its
+# public pages served by unprivileged nginx (apps/app/web/Dockerfile, built from the repository's root, an npm
+# workspace). The repository has no Compose file of its own, so this is the service definition;
+# stacks/mosaic-ui.proxy.yml adds Traefik.
+#
+# The VITE_* build args are compiled into the JavaScript bundle, and VITE_MOSAIC_API_URL into the image's Content
+# Security Policy too (connect-src), so they differ per environment and are public: never put a secret in them.
+# That is also why the image is built for each environment rather than once: the same commit, a different bundle,
+# tagged <environment>-<version> by scripts/deploy.sh. The Dockerfile refuses an API URL that is not https. The
+# three drives' client ids may stay empty: the app then says that drive is not configured.
+
+services:
+  ui:
+    build:
+      context: ${APP_DIR:?APP_DIR is set by scripts/deploy.sh}
+      dockerfile: apps/app/web/Dockerfile
+      args:
+        VITE_MOSAIC_API_URL: ${VITE_MOSAIC_API_URL:?set VITE_MOSAIC_API_URL in the env file, mosaic-api's origin in this environment}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_DROPBOX_APP_KEY: ${VITE_DROPBOX_APP_KEY:-}
+        VITE_MICROSOFT_CLIENT_ID: ${VITE_MICROSOFT_CLIENT_ID:-}
+    image: mosaic-ui:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
