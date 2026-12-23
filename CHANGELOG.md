@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `ygg setup mosaic-api` offers `MOSAIC_CLOUDFLARE_PROXIED` (mosaic-api 1.0.1 or later), with the hint
+  `MONETA_CLOUDFLARE_PROXIED` has: `true` when the platform's `CLOUDFLARE_PROXIED` is, so Mosaic counts each visitor
+  rather than the Cloudflare address that served them.
+
 ## [0.21.11] - 2026-12-22
 
 ### Added
