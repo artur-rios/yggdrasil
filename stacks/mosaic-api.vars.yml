@@ -78,3 +78,6 @@ variables:
     value: 172.16.0.0/12
     hint: Traefik's Docker networks, so the rate limits count the real caller.
     ask: optional
+  MOSAIC_CLOUDFLARE_PROXIED:
+    hint: true when platform's CLOUDFLARE_PROXIED is true (docs/hosts.md, Client addresses); otherwise leave it empty.
+    ask: optional
