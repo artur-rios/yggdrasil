@@ -179,6 +179,11 @@ repositories:
     checks: [coverage]
     credentials: [reportgenerator-license]
     rules: release
+  - id: bifrost # the design system (tokens, Flutter packages, logos): two checks, released by the owner's tag, no site
+    release: owner-tag
+    tags: "[0-9]*"
+    checks: [tools, analyze-and-test]
+    rules: release
 
   # CI only: checks, and the branch rules they had on GitHub (release where a branch-policy workflow
   # existed, basic where none did). Nothing is released.
