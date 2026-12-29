@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **`bifrost` is in the catalog.** The family's design system is a `repositories` entry with the release branch
+  rules, the owner's bare version tags and two checks, `tools` (the token generator's tests, the contrast gate and
+  the generated files up to date) and `analyze-and-test` (format, analysis and tests of the Flutter packages and the
+  gallery). It deploys nothing and has no documentation site. **Upgrading:** until a release carries this entry, and
+  the owner pulls `/opt/yggdrasil` and runs `platform.sh up`, Jenkins posts no status for bifrost.
+
 - `ygg setup mosaic-api` offers `MOSAIC_CLOUDFLARE_PROXIED` (mosaic-api 1.0.1 or later), with the hint
   `MONETA_CLOUDFLARE_PROXIED` has: `true` when the platform's `CLOUDFLARE_PROXIED` is, so Mosaic counts each visitor
   rather than the Cloudflare address that served them.
