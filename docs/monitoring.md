@@ -116,8 +116,9 @@ Both `TELEMETRY_USERS` and the `TELEMETRY_REMOTE_*` settings on one host is refu
 servers. The renderer stops `platform.sh` with `telemetry: <reason>` and starts nothing.
 
 Data sources are named by key, `Prometheus (local)`, `Loki (local)`, `Prometheus (remote)` and `Loki (remote)`
-(Grafana 12.1 deletes a provisioned data source by name only). The server names appear in the server selector, the
-rule titles and the `server` label.
+(Grafana deletes a provisioned data source by name only: its `deleteDatasources` list takes a name and an
+organisation, in 13.4 as in 12.1). The server names appear in the server selector, the rule titles and the `server`
+label.
 
 What a render leaves out is deleted at the next `platform.sh up`: change a host's role, or unset Telegram, and Grafana
 drops the rules, the remote data sources, the Telegram contact point, the template and the policy that no longer
