@@ -547,7 +547,8 @@ otherwise (`docs: sync heimdall-api 3f9c2ab`).
 `templates/` has a starting point for each kind of repository a catalog entry can back. Copy the files named in the
 template's `README.md` to the repository, and the stack files from `templates/stacks/` to this repository's
 `stacks/`. Every image in them is pinned by version and digest (`name:version@sha256:...`), and `renovate/default.json`
-(below) keeps the pins up to date.
+(below) keeps the pins up to date. The Hugo template also pins Hugo itself, which its `Dockerfile` downloads from the
+release: Renovate moves the version, and the two checksums beside it are copied by hand.
 
 | Template | For | Files |
 |---|---|---|
