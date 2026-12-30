@@ -1152,7 +1152,9 @@ with the move of the repositories to Forgejo. Its branches are `renovate/*` and 
 branch policy accepts them (a repository on `main` or `master` sets `baseBranchPatterns` in its own
 `renovate.json` and gets them there); a build of a `renovate/*` branch never gets a credential. A Renovate pull
 request that changes `yggdrasil.yml` (an image bump there) is a change to a protected file: it waits for the
-owner's **Merge anyway** ([Forgejo details](#forgejo-details-worth-knowing)).
+owner's **Merge anyway** ([Forgejo details](#forgejo-details-worth-knowing)). The shared preset assigns every
+pull request Renovate opens to the owner, so they are all on Forgejo's **Pull requests** page under **Assigned to
+you**.
 
 ## 10. The Linux Application Server
 

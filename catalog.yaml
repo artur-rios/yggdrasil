@@ -180,6 +180,13 @@ repositories:
     credentials: [reportgenerator-license]
     rules: release
 
+  # The family's design system (tokens, the Flutter packages, the logos), released by the owner's tag.
+  - id: bifrost # two checks, no site
+    release: owner-tag
+    tags: "[0-9]*"
+    checks: [tools, analyze-and-test]
+    rules: release
+
   # CI only: checks, and the branch rules they had on GitHub (release where a branch-policy workflow
   # existed, basic where none did). Nothing is released.
   - id: ai-coding-skills # skills are Markdown: lint only (markdownlint, codespell, each skill's front matter)

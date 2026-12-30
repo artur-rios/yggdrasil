@@ -7,6 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.12] - 2026-12-30
+
+### Added
+
+- **`bifrost` is in the catalog.** The family's design system is a `repositories` entry with the release branch
+  rules, the owner's bare version tags and two checks, `tools` (the token generator's tests, the contrast gate and
+  the generated files up to date) and `analyze-and-test` (format, analysis and tests of the Flutter packages and the
+  gallery). It deploys nothing and has no documentation site. **Upgrading:** until a release carries this entry, and
+  the owner pulls `/opt/yggdrasil` and runs `platform.sh up`, Jenkins posts no status for bifrost.
+
+- `ygg setup mosaic-api` offers `MOSAIC_CLOUDFLARE_PROXIED` (mosaic-api 1.0.1 or later), with the hint
+  `MONETA_CLOUDFLARE_PROXIED` has: `true` when the platform's `CLOUDFLARE_PROXIED` is, so Mosaic counts each visitor
+  rather than the Cloudflare address that served them.
+
+### Changed
+
+- **Renovate assigns its pull requests to the owner.** Forgejo's **Pull requests** page lists what you wrote, are
+  assigned or are asked to review; a pull request by `renovate` had no assignee, so it showed only under **In your
+  repositories**. The shared preset (`renovate/default.json`) now sets `assignees` to the catalog's owner. Renovate
+  assigns when it opens a pull request: the ones already open stay unassigned. Repositories read the preset from
+  `develop`, so this takes effect at Renovate's next run after the merge, without a release.
+
 ## [0.21.11] - 2026-12-22
 
 ### Added
@@ -2287,7 +2309,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.11...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.12...HEAD
+[0.21.12]: https://github.com/artur-rios/yggdrasil/compare/v0.21.11...v0.21.12
 [0.21.11]: https://github.com/artur-rios/yggdrasil/compare/v0.21.10...v0.21.11
 [0.21.10]: https://github.com/artur-rios/yggdrasil/compare/v0.21.9...v0.21.10
 [0.21.9]: https://github.com/artur-rios/yggdrasil/compare/v0.21.8...v0.21.9
