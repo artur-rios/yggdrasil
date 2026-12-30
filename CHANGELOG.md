@@ -19,6 +19,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `pipefail` (SC2337: grep can leave before the writer ends, and the pipeline then fails on the writer's SIGPIPE):
   the three places in `scripts/host.sh` that asked whether a package is installed, or whether a user is in the
   `docker` group, read the command's output from a here-string instead.
+- **Renovate 45.** `scripts/renovate.sh` pins `renovate/renovate:45.60.0-full` (from 44.257.9). Its full image
+  updates lock files with Flutter 3.50.4, the version the applications are on now (44 had 3.50.1). Renovate 45's
+  breaking changes do not reach this setup: onboarding is off, and the rules that go by path match as before. On the
+  same commits of five repositories, 45 proposed exactly what 44 did. The image's .NET SDK is 11, which nothing runs
+  here (no repository has a NuGet lock file): the preset's rules are what keep the packages on .NET 10. It takes
+  effect at the first daily run after the pull, which downloads the new image (about 10 GB).
 - **The platform's images are at their latest releases, except the two that need a migration.** In
   `platform/compose.yml`: socket-proxy 1.14.0, Traefik v3.8, Prometheus v3.17.0, node-exporter v1.13.1, cAdvisor
   v0.62.0 (from `ghcr.io/google/cadvisor`: its old registry stopped at v0.55.1), blackbox-exporter v0.30.0, Loki 3.7.11
