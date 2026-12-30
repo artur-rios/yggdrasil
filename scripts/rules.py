@@ -54,9 +54,9 @@ release tag that moved or was deleted, and with a `mirror` every repository's Gi
 (<mirror.github>/<repo>) gets the ruleset `mirror tags` (update and deletion, no bypass): the copies keep
 the tags as released, the record to repair Forgejo's from. That needs a GitHub token (GH_TOKEN, else `gh
 auth token`); without one the Forgejo rules are applied, the copies' are not, and the run exits 1. A copy
-GitHub refuses (404: the push mirror has not made it yet; 403: a private copy on a plan without rulesets)
-is reported and skipped, the run goes on with every later repository, and exits 1 at the end naming the
-copies. The copies get nothing else: no settings, no branch ruleset (the mirror force-pushes their
+GitHub refuses (404: the push mirror has not made it yet; 403: a private copy on a plan without rulesets,
+or a token that may not administer it) is reported with its likely cause and skipped, the run goes on with
+every later repository, and exits 1 at the end naming the copies. The copies get nothing else: no settings, no branch ruleset (the mirror force-pushes their
 branches); a basic repository's copy is not asked at all.
 
 Nothing is deleted on Forgejo. On GitHub one ruleset is: one named `default`, the ad-hoc protection
