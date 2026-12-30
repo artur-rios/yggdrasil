@@ -38,6 +38,13 @@
       "enabled": false
     },
     {
+      "description": "And for the SDK wherever a version of it is written, whichever manager reads it: a workflow's `dotnet-version: 10.0.x` (the github-actions manager) is not a NuGet package, so the rules above let it move to 11 (chimera's dashboard, 2026-12-30). By the datasource, a .NET SDK at 10 gets no major update.",
+      "matchDatasources": ["dotnet-version"],
+      "matchCurrentVersion": "/^10\\./",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Dart Sass stays on 1.x until the docs sites' styles build on 2.x: remove this rule then. Bootstrap 5.3, which Docsy's styles build on, still calls the global color functions Dart Sass 2 removed, so every Hugo site fails to build (heimdall-docs #36: Undefined operation \"red(#0d6efd) > 0\"). It holds the npm package the sites compile with and the binary pinned in Dockerfiles with a `# renovate:` comment.",
       "matchPackageNames": ["sass-embedded", "sass/dart-sass"],
       "allowedVersions": "<2"
