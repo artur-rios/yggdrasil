@@ -769,6 +769,13 @@ class RenovatePresetTests(unittest.TestCase):
         self.assertEqual(self.preset["semanticCommits"], "enabled")
         self.assertEqual(self.preset["semanticCommitType"], "build")
 
+    def test_given_the_preset_when_read_then_new_pull_requests_are_assigned_to_the_catalogs_owner(self):
+        # Forgejo's "Pull requests" page lists what the signed-in user wrote, is assigned or is asked to review:
+        # a pull request by `renovate` with no assignee is in none of those, and is found only repository by
+        # repository. Renovate assigns when it opens a pull request, so the owner sees it under "Assigned to you".
+        owner = yaml.safe_load((ROOT / "catalog.yaml").read_text(encoding="utf-8"))["owner"]
+        self.assertEqual(self.preset["assignees"], [owner])
+
     def test_given_the_nuget_groups_dependabot_had_when_read_then_the_preset_groups_them(self):
         groups = {rule["groupName"]: rule["matchPackageNames"] for rule in self.preset["packageRules"]
                   if "groupName" in rule}

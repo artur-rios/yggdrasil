@@ -604,7 +604,10 @@ credential).
 (Dockerfiles and Compose files), groups the NuGet packages the way the repositories' `dependabot.yml` did, and
 adds a regex manager for the `image: <name>:<tag>@sha256:<digest>` lines of `yggdrasil.yml`. Those image
 bumps wait for the owner to merge them: `yggdrasil.yml` is a protected file on `develop`
-([step 12](setup.md#12-apply-the-branch-rules)).
+([step 12](setup.md#12-apply-the-branch-rules)). It assigns each pull request it opens to the owner
+(`"assignees"`, the catalog's `owner`): Forgejo's **Pull requests** page lists what you wrote, are assigned or are
+asked to review, so an unassigned pull request by `renovate` shows there only under **In your repositories**.
+Renovate assigns when it opens a pull request, never afterwards: one that was already open stays unassigned.
 
 `scripts/test_templates.py` keeps all of it honest: every template's `yggdrasil.yml` validates, every image is pinned,
 the stack templates render under `docker compose config`, the library scripts run against a fake `dotnet`, and the
