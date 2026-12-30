@@ -4,7 +4,7 @@
 # mounted at run time (/app/catalog.yaml) rather than baked in: the catalog changes more often than
 # this service, and an image that carried a stale copy would quietly disagree with Jenkins.
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /source
 
 # Restore on its own layer, keyed only by the files that decide it, so a source-only change reuses it.
@@ -19,7 +19,7 @@ RUN dotnet publish src/Yggdrasil.Status/Yggdrasil.Status.csproj \
 # Chiseled: no shell, no package manager, non-root (the image's "app" user, UID 1654) by default.
 # The service holds a token and sits on the edge network, so the less there is in the image the
 # better. The health check needs no curl: the service checks itself (--healthcheck).
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled@sha256:bcdfe6b8e923ad3d05f01dfa805ab97c99d742823ce030856002a6db38122712 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:b0d2fb5222beaf8dd6501192a8cafbef42a04fcfcc72602ecd4c4e756aacc2fb AS final
 WORKDIR /app
 COPY --from=build /app .
 

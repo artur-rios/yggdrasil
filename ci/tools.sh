@@ -10,22 +10,22 @@
 # static Docker client, so that one is taken from the download, over HTTPS).
 
 # renovate: datasource=docker depName=docker versioning=docker
-DOCKER_VERSION=29.9.2
-DOCKER_SHA256=9ac225999fd5e863f7694c728ef23d480616b1e5639328fa309befd4243d69eb
+DOCKER_VERSION=29.10.2
+DOCKER_SHA256=6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9
 # renovate: datasource=github-releases depName=docker/buildx
-BUILDX_VERSION=v0.38.1
-BUILDX_SHA256=e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4
+BUILDX_VERSION=v0.39.1
+BUILDX_SHA256=903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4
 # renovate: datasource=github-releases depName=docker/compose
-COMPOSE_VERSION=v5.6.1
-COMPOSE_SHA256=47737f4236e6d3ccea7291995203f8f018058783b4c3a9469119811a0b5db8c0
+COMPOSE_VERSION=v5.8.1
+COMPOSE_SHA256=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
 # The GitHub runner's (Ubuntu 24.04) jq.
 # renovate: datasource=github-releases depName=jqlang/jq versioning=regex:^jq-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
-JQ_VERSION=jq-1.7.1
-JQ_SHA256=5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5
+JQ_VERSION=jq-1.8.2
+JQ_SHA256=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
 # The ShellCheck CONTRIBUTING.md asks for locally: the same binary.
 # renovate: datasource=github-releases depName=koalaman/shellcheck
-SHELLCHECK_VERSION=v0.11.0
-SHELLCHECK_SHA256=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+SHELLCHECK_VERSION=v0.12.0
+SHELLCHECK_SHA256=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
 
 # Where the fetched tools go: bin/ for executables, and the Docker client's CLI plugins (buildx, compose) in
 # docker-plugins/, which DOCKER_CONFIG's cli-plugins directory points at.

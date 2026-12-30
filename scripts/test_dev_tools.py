@@ -170,10 +170,10 @@ def archive(members, mode):
 
 
 class DevToolchainsTests(unittest.TestCase):
-    GO = "1.26.10"
+    GO = "1.27.5"
     HUGO = "0.165.0"
     NODE = "v24.11.0"
-    FLUTTER = "3.50.1"
+    FLUTTER = "3.50.4"
     FLUTTER_URL = ("https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/"
                    f"flutter_linux_{FLUTTER}-stable.tar.xz")
     UV = "uv-x86_64-unknown-linux-gnu.tar.gz"
@@ -364,7 +364,7 @@ class DevToolchainsTests(unittest.TestCase):
     def test_given_the_pins_when_read_then_flutter_is_the_one_the_repositories_pin(self):
         text = DEV_TOOLCHAINS.read_text()
         self.assertIn(f"FLUTTER_VERSION={self.FLUTTER}\n", text)
-        self.assertIn("FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678\n", text)
+        self.assertIn("FLUTTER_SHA256=42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468\n", text)
         self.assertIn(f"GO_VERSION={self.GO}\n", text)
         self.assertIn(f"HUGO_VERSION={self.HUGO}\n", text)
 

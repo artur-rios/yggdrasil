@@ -163,7 +163,7 @@ installed() {
     [[ -n "${INSTALLED_PACKAGES[$1]-}" ]]
     return
   fi
-  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
+  grep -q 'install ok installed' <<<"$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)"
 }
 # The installed packages of one machine check, from a single dpkg-query (installed_load): a check asks
 # about hundreds, a dpkg-query and a grep each otherwise, and installs nothing. A name counts as installed
@@ -426,10 +426,10 @@ check_report() {
     fi
     if docker info >/dev/null 2>&1; then
       row ok "docker daemon" "reachable as $me"
-    elif ((EUID != 0)) && ! id -nG "$me" | tr ' ' '\n' | grep -qx docker; then
+    elif ((EUID != 0)) && ! grep -qx docker <<<"$(id -nG "$me" | tr ' ' '\n')"; then
       row missing "docker group" "$me is not in the docker group"
       need_group=1
-    elif ((EUID != 0)) && ! id -nG | tr ' ' '\n' | grep -qx docker; then
+    elif ((EUID != 0)) && ! grep -qx docker <<<"$(id -nG | tr ' ' '\n')"; then
       row warn "docker group" "$me was added to it: log out and back in (or run newgrp docker)"
     else
       row missing "docker daemon" "not running: sudo systemctl start docker"
