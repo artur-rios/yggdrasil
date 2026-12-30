@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.13] - 2026-12-30
+
 ### Fixed
 
 - **`rules.py` says what it did, and why GitHub refused a copy.** With a mirror and no GitHub token, or a copy GitHub
@@ -2319,7 +2321,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.12...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.13...HEAD
+[0.21.13]: https://github.com/artur-rios/yggdrasil/compare/v0.21.12...v0.21.13
 [0.21.12]: https://github.com/artur-rios/yggdrasil/compare/v0.21.11...v0.21.12
 [0.21.11]: https://github.com/artur-rios/yggdrasil/compare/v0.21.10...v0.21.11
 [0.21.10]: https://github.com/artur-rios/yggdrasil/compare/v0.21.9...v0.21.10
