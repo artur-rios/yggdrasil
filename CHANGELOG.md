@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **The pinned tools and images are at their latest releases.** Flutter 3.50.4 (the console's image, its checks and
+  workflows, and `dev-toolchains`, which also moves Go to 1.27.5, the docs sites' `golang` image: on a development
+  machine, run `ygg install` and then `dev-toolchains` as `dev` to get them); in `ci/tools.sh`, the Docker client
+  29.10.2, buildx 0.39.1, Compose 5.8.1, jq 1.8.2 and ShellCheck 0.12.0, each with its new checksum; the Jenkins
+  agent's base image, Debian 13.8 and the .NET 10 images; and the console's Android build
+  (Gradle 9.9.4, the Android Gradle plugin 9.5.3, Kotlin 2.5.0), which Renovate now follows (the `gradle` and
+  `gradle-wrapper` managers in `renovate.json`). ShellCheck 0.12 warns about `grep -q` at the end of a pipeline under
+  `pipefail` (SC2337: grep can leave before the writer ends, and the pipeline then fails on the writer's SIGPIPE):
+  the three places in `scripts/host.sh` that asked whether a package is installed, or whether a user is in the
+  `docker` group, read the command's output from a here-string instead.
+
 ### Fixed
 
 - **Renovate holds the .NET SDK at 10 in workflow files too.** The rules that keep the repositories off .NET 11 went

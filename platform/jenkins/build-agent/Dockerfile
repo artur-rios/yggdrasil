@@ -4,7 +4,7 @@
 # unpacks (scripts/toolchains.sh). Modelled on the deploy agent's image
 # (platform/jenkins/agent/Dockerfile), without Compose's secrets tooling: a build runs a check, it does
 # not deploy.
-FROM jenkins/inbound-agent:3396.ve02b_5cde31b_2-5-jdk25@sha256:f4199977fecfc539e8e79158e962531845f241d8f7b0b32ee5fc1369f7144c16
+FROM jenkins/inbound-agent:3398.v6017b_7079644-2-jdk25@sha256:4d06cf970865e82b9fb9db110803f5d93422f4626cd6ef36191d1336c4880268
 
 USER root
 RUN apt-get update \
