@@ -1,7 +1,7 @@
 # Hugo site
 
-A [Hugo](https://gohugo.io/) site, built in a pinned `hugomods/hugo` image (Hugo extended, Node and npm) and served
-by [static-web-server](https://static-web-server.net/). A theme installed with npm (Docsy) is installed with
+A [Hugo](https://gohugo.io/) site, built with Hugo's own extended release (fetched by version and checked against
+its checksum, on a pinned Node image) and served by [static-web-server](https://static-web-server.net/). A theme installed with npm (Docsy) is installed with
 `npm ci` when there is a `package-lock.json`.
 
 Docsy 0.17 and newer compile their SCSS with [Dart Sass](https://sass-lang.com/dart-sass/), which the image does
@@ -12,8 +12,8 @@ npm install --save-dev sass-embedded
 ```
 
 The lock file pins and hashes it, and Renovate updates it with the other npm packages. Hugo runs `sass` from the
-`PATH` and does not look in `node_modules/.bin` on its own, so the `Dockerfile` and the `build` check put that
-directory on the `PATH` after `npm ci`. Without the package, a Docsy 0.17 build fails on its SCSS.
+`PATH` and does not look in `node_modules/.bin` on its own, so the `Dockerfile` puts that directory on the `PATH`
+after `npm ci`. Without the package, a Docsy 0.17 build fails on its SCSS.
 
 ## Files to copy
 
@@ -21,6 +21,14 @@ directory on the `PATH` after `npm ci`. Without the package, a Docsy 0.17 build 
 |---|---|
 | `Dockerfile` | `Dockerfile` |
 | `yggdrasil.yml` | `yggdrasil.yml` |
+| `ci/build.sh` | `ci/build.sh` (keep it executable) |
+
+Set `PUBLIC_HOST` and `PUBLIC_PATH` at the top of `ci/build.sh` to the site's address; the script refuses to run while
+the placeholder is there.
+
+Renovate proposes the next Hugo from the comment above `HUGO_VERSION` in the `Dockerfile`. It does not know the
+checksums: copy the `sha256` of the release's two linux archives (`hugo_<version>_checksums.txt` on the release's
+page) into `HUGO_SHA256_AMD64` and `HUGO_SHA256_ARM64` on its pull request, or the build fails at the check.
 
 The application's stack files are made in yggdrasil, not in the repository: copy `templates/stacks/site.yml` to
 `stacks/<application-id>.yml` and one proxy overlay to `stacks/<application-id>.proxy.yml`, and replace
@@ -53,8 +61,8 @@ store, read when the container runs, never a build argument.
   `baseURL` in `hugo.toml` alone, and `--environment production`. Templates read the commit and the environment as
   `{{ getenv "HUGO_GIT_COMMIT" }}` and `{{ getenv "HUGO_YGG_ENVIRONMENT" }}`: Hugo's `getenv` only allows names that
   start with `HUGO_`.
-- Has no Go and no git: a theme as a Hugo module, or `enableGitInfo`, needs the `go-git` variant of the image (and
-  a new pin).
+- Has no Go: a theme as a Hugo module needs the Go toolchain, copied from a pinned `golang` image into the build
+  stage (`COPY --from=go /usr/local/go /usr/local/go`, and `/usr/local/go/bin` on the `PATH`).
 - Serves on port **8080** as a non-root user (`65532`), with static-web-server, pinned by version and digest, the only
   thing in the final image: it has no shell.
 - Answers **`/healthz`** with 200 from a file of its own, at the root. The status API probes
@@ -63,5 +71,6 @@ store, read when the container runs, never a build argument.
 - Puts the site under `PUBLIC_PATH`: the proxy does not strip it. An address the site does not have is a 404 (Hugo's
   `404.html`).
 
-The `build` check of `yggdrasil.yml` builds the site on a pull request. List it in the application's `checks` in the
+The `build` check of `yggdrasil.yml` builds this image on a pull request (`ci/build.sh`, with the CI engine's
+socket), so the pull request is built by the Hugo a deploy uses. List it in the application's `checks` in the
 catalog.

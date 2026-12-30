@@ -6,13 +6,13 @@
 # must be defined here. Check it where the catalog is, in the yggdrasil checkout:
 #   python3 scripts/pipeline_config.py describe <application-id> <this repository's checkout>
 #
-# The deploy builds the image (the Dockerfile) with the same Hugo; this check builds the site on a pull request
-# before it can reach develop, so a broken page or a theme that no longer installs is caught there. List it in the
-# application's `checks` in catalog.yaml. For a site whose Hugo directory is not the root, cd into it first.
-# node_modules/.bin is on the PATH for the same reason as in the Dockerfile: Docsy 0.17 and newer run the
-# sass-embedded package's `sass` from there.
+# The deploy builds the image (the Dockerfile); this check builds that same Dockerfile on a pull request before it can
+# reach develop (ci/build.sh, with the CI engine's socket), so a broken page or a theme that no longer installs is
+# caught there, with the Hugo, the theme and the Dart Sass a deploy uses: Hugo is pinned in one place, the
+# Dockerfile. List the check in the application's `checks` in catalog.yaml.
 
 checks:
-  build:
-    image: hugomods/hugo:debian-node-lts-0.165.0@sha256:eef6a12572c8cf3fea72fb034606f3e6a0821368682139378608eabc94e67c87
-    run: "[ ! -f package-lock.json ] || npm ci; PATH=\"$PWD/node_modules/.bin:$PATH\" hugo --environment production --minify --gc --destination /tmp/site"
+  build:                                 # the Dockerfile builds, as a deploy builds it (build only: no push, no run)
+    image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+    run: sh ci/build.sh
+    docker: true                         # docker build, on the CI engine

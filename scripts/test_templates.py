@@ -158,9 +158,15 @@ class TemplateFilesTests(unittest.TestCase):
                 if path.is_file():
                     for _, image in image_lines(path):
                         pins.setdefault(image.split(":")[0], set()).add(image)
-        for repository, versions in pins.items():
+        for repository, images in pins.items():
+            # One version of an image for every template, and one digest for each flavour of it: the Hugo templates
+            # build on Debian's Node, as the docs sites do (the npm Dart Sass did not run on the Alpine image that
+            # was tried), the others on Alpine's.
+            tags = {image.split(":", 1)[1].split("@")[0] for image in images}
             with self.subTest(image=repository):
-                self.assertEqual(len(versions), 1, f"{repository} is pinned more than one way: {sorted(versions)}")
+                versions = {tag.split("-")[0] for tag in tags}
+                self.assertEqual(len(versions), 1, f"{repository} is pinned at more than one version: {sorted(images)}")
+                self.assertEqual(len(images), len(tags), f"{repository} has a flavour pinned twice: {sorted(images)}")
 
     def test_given_each_site_dockerfile_when_read_then_it_takes_the_build_arguments_and_serves_unprivileged_on_8080(self):
         for name in SITES:
@@ -204,11 +210,41 @@ class TemplateFilesTests(unittest.TestCase):
                 self.assertLess(install, path)
                 self.assertLess(path, text.index("hugo --environment"))
                 self.assertIn("sass-embedded", text)
-        check = yaml.safe_load((TEMPLATES / "site-hugo" / "yggdrasil.yml").read_text())["checks"]["build"]["run"]
-        self.assertRegex(check, r'npm ci; PATH="\$PWD/node_modules/\.bin:\$PATH" hugo ')
+        # The check builds that same Dockerfile, so it needs no Hugo and no PATH of its own.
+        check = yaml.safe_load((TEMPLATES / "site-hugo" / "yggdrasil.yml").read_text())["checks"]["build"]
+        self.assertEqual(check["run"], "sh ci/build.sh")
+        self.assertIs(check["docker"], True)
+        self.assertTrue(check["image"].startswith("docker:"), check["image"])
+        self.assertIn("docker build", (TEMPLATES / "site-hugo" / "ci" / "build.sh").read_text())
         for name in ("site-hugo", "library"):
             with self.subTest(readme=name):
                 self.assertIn("sass-embedded", (TEMPLATES / name / "README.md").read_text())
+
+    def test_given_the_hugo_dockerfiles_when_read_then_hugo_is_its_own_release_checked_against_its_checksum(self):
+        # The hugomods/hugo images stopped at Hugo 0.165.0: the release itself is fetched, by version and checksum,
+        # with the comment Renovate's preset reads above the version.
+        for name in ("site-hugo", "library"):
+            text = (TEMPLATES / name / "Dockerfile").read_text()
+            with self.subTest(template=name):
+                self.assertNotIn("FROM hugomods/", text)
+                self.assertRegex(text, r"(?m)^# renovate: datasource=github-releases depName=gohugoio/hugo\n"
+                                       r"ARG HUGO_VERSION=v\d+\.\d+\.\d+$")
+                for arch in ("AMD64", "ARM64"):
+                    self.assertRegex(text, rf"(?m)^ARG HUGO_SHA256_{arch}=[0-9a-f]{{64}}$")
+                fetch = text.index("releases/download/${HUGO_VERSION}/hugo_extended_")
+                self.assertLess(fetch, text.index("sha256sum --check --strict"))
+                self.assertLess(text.index("sha256sum --check --strict"), text.index("tar -xzf /tmp/hugo.tar.gz"))
+
+    def test_given_the_hugo_site_check_script_when_committed_then_it_is_executable_and_shellcheck_is_silent(self):
+        listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--stage", "templates/site-hugo/ci/build.sh"],
+                                 capture_output=True, text=True, check=True).stdout
+        self.assertTrue(listing.startswith("100755 "), listing)
+        shellcheck = shutil.which("shellcheck")
+        if shellcheck is None:
+            self.skipTest("shellcheck is not installed")
+        result = subprocess.run([shellcheck, str(TEMPLATES / "site-hugo" / "ci" / "build.sh")],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_given_the_library_dockerfile_when_read_then_it_builds_the_docs_with_the_coverage_report_from_the_deploy_input(self):
         text = (TEMPLATES / "library" / "Dockerfile").read_text()

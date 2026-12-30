@@ -171,7 +171,7 @@ def archive(members, mode):
 
 class DevToolchainsTests(unittest.TestCase):
     GO = "1.27.5"
-    HUGO = "0.165.0"
+    HUGO = "0.173.2"
     NODE = "v24.11.0"
     FLUTTER = "3.50.4"
     FLUTTER_URL = ("https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/"

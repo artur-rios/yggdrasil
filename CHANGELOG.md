@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **The Hugo templates build with Hugo's own release (0.173.2), not the `hugomods/hugo` image.** That image stopped
+  at Hugo 0.165.0 in August 2026, and Docsy 0.19 needs Hugo 0.173.1 or newer. `templates/site-hugo/Dockerfile` and
+  `templates/library/Dockerfile` now fetch the extended release by version, check it against the release's
+  checksum (amd64 and arm64) and run it on the pinned `node:26.15.1-bookworm` image. A comment above `HUGO_VERSION`
+  lets Renovate propose the next one; the two checksums are copied by hand on its pull request. Hugo's own image
+  was tried and does not fit: it is Alpine, its Dart Sass is too old for Docsy and the npm one does not run there.
+  - The `build` check of `templates/site-hugo/yggdrasil.yml` no longer runs Hugo in that image: it builds the
+    Dockerfile (`ci/build.sh`, new in the template, in the Docker CLI image with the CI engine's socket), as the
+    docs sites and the blog already do, so Hugo is pinned in one place. A site made from the earlier template keeps
+    working until it copies the new files.
+  - `dev-toolchains` installs Hugo 0.173.2 (was 0.165.0), the version the Dockerfiles build with: run it again on
+    the dev machine to move `~/sdk/hugo`.
 - **Forgejo 17 and Grafana 13 (two major versions: read this before `platform.sh up`).** `platform/compose.yml`
   moves Forgejo from 16.0.6 to 17.0.5 and Grafana from 12.1.0 to 13.4.1. Forgejo 16 reached its end of life on
   2026-10-29 and no longer gets security fixes. Both rewrite their database at the first start and neither goes
