@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Renovate holds the .NET SDK at 10 in workflow files too.** The rules that keep the repositories off .NET 11 went
+  by the NuGet manager and the SDK images, so a workflow's `dotnet-version: 10.0.x` (read by the github-actions
+  manager) was offered 11: "update dependency dotnet-sdk to v11" waited on chimera's dashboard. The shared preset
+  (`renovate/default.json`) now holds a .NET SDK at 10 by its datasource, whichever manager reads it. Repositories
+  read the preset from `develop`: no release is needed.
+
 ## [0.21.13] - 2026-12-30
 
 ### Fixed

@@ -783,6 +783,20 @@ class RenovatePresetTests(unittest.TestCase):
         self.assertEqual(groups["arturrios"], ["ArturRios.*"])
         self.assertEqual(groups["test-tooling"], ["xunit*", "coverlet.*"])
 
+    def test_given_a_dotnet_10_sdk_in_any_manager_when_the_preset_is_read_then_it_gets_no_move_to_11(self):
+        # The NuGet rules hold global.json's SDK, and the image rule the SDK images, but a workflow's
+        # `dotnet-version: 10.0.x` is the github-actions manager's (chimera, 2026-12-30: "update dependency
+        # dotnet-sdk to v11" was waiting on its dashboard). The rule goes by the datasource, whoever reads it.
+        holds = [rule for rule in self.preset["packageRules"] if rule.get("matchDatasources") == ["dotnet-version"]]
+        self.assertEqual(len(holds), 1)
+        hold = holds[0]
+        self.assertNotIn("matchManagers", hold)
+        self.assertEqual(hold["matchCurrentVersion"], "/^10\\./")
+        self.assertRegex("10.0.x", hold["matchCurrentVersion"].strip("/"))
+        self.assertRegex("10.0.402", hold["matchCurrentVersion"].strip("/"))
+        self.assertEqual(hold["matchUpdateTypes"], ["major"])
+        self.assertIs(hold["enabled"], False)
+
     def test_given_dart_sass_2_when_the_preset_is_read_then_sass_stays_below_2(self):
         # Bootstrap 5.3, which Docsy's styles build on, calls the global color functions Dart Sass 2 removed
         # (heimdall-docs #36: Undefined operation "red(#0d6efd) > 0"), so every docs site fails to build on 2.x.
