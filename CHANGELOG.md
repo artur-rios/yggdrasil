@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **`rules.py` says what it did, and why GitHub refused a copy.** With a mirror and no GitHub token, or a copy GitHub
+  refused, a `--dry-run` ended with "the Forgejo rules above were applied", though it had written nothing: it now
+  ends with "this was a dry run: nothing was written to Forgejo either". And the closing line blamed every refused
+  copy on a missing or private one, which misled when the token lacked the permission (bifrost's copy, public and
+  there: `403 Resource not accessible by personal access token`). Each copy's line now carries the likely cause of
+  its own error: a token GitHub did not accept, a copy the push mirror has not made or the token cannot see, a token
+  that may not administer the copy, or a private copy on a plan without rulesets. The lines still start as before.
+
 ## [0.21.12] - 2026-12-30
 
 ### Added

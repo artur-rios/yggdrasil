@@ -748,6 +748,23 @@ def _forgejo_connection(forge):
     return Api(forge["api"], token, "token"), webhook, secret
 
 
+def _copy_refusal_cause(error):
+    """Why GitHub most likely refused a copy, in brackets after its error, or "" when its answer does not say:
+    the status alone is not enough (403 is both a token without the permission and a plan without rulesets),
+    so GitHub's own words decide."""
+    message = error.message.lower()
+    if error.status == 401:
+        return " (GitHub did not accept the token: it is wrong, expired or revoked)"
+    if error.status == 404:
+        return " (the push mirror has not made this copy yet, or the token cannot see it)"
+    if error.status == 403 and ("resource not accessible" in message or "admin rights" in message):
+        return (" (the token may not administer this copy: it needs Administration: read and write on it, and a "
+                "fine-grained token must list the repository)")
+    if error.status == 403 and "upgrade" in message:
+        return " (a private copy on a plan without rulesets)"
+    return ""
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if "--help" in argv or "-h" in argv:
@@ -795,13 +812,15 @@ def main(argv=None):
             if mirror_api is None:
                 return
             # A copy GitHub refuses -- one the push mirror has not made yet (404), a private one on a free
-            # plan (403) -- is reported, and the run goes on: every later repository still gets its Forgejo
-            # rules. It fails at the end, naming the copies.
+            # plan or a token that may not administer it (403) -- is reported with its likely cause, and the
+            # run goes on: every later repository still gets its Forgejo rules. It fails at the end, naming
+            # the copies.
             try:
                 yield from _mirror_steps(mirror_api, mirror["github"], r, dry_run)
             except ApiError as error:
                 copies_failed.append(r.repo)
-                yield f"{r.repo} (GitHub copy {mirror['github']}/{r.repo}): not applied: {error}"
+                yield (f"{r.repo} (GitHub copy {mirror['github']}/{r.repo}): not applied: {error}"
+                       f"{_copy_refusal_cause(error)}")
     else:
         api = Api(forge["api"], github_token(), "Bearer", GITHUB_HEADERS)
 
@@ -818,14 +837,16 @@ def main(argv=None):
             # A server may echo what it was sent: the webhook secret is masked like the token is.
             sys.exit(f"{r.repo}: {str(error).replace(secret, '***') if secret else error}")
 
+    # What the run did on Forgejo, for the two endings below: a dry run wrote nothing there either.
+    forgejo = ("this was a dry run: nothing was written to Forgejo either" if dry_run
+               else "the Forgejo rules above were applied")
     if mirror is not None and mirror_api is None:
         sys.exit(f"the mirror tags were not applied to the GitHub copies under {mirror['github']}: no GitHub token "
-                 "(set GH_TOKEN, or log in with `gh auth login`, and run again); the Forgejo rules above were applied")
+                 f"(set GH_TOKEN, or log in with `gh auth login`, and run again); {forgejo}")
     if copies_failed:
         count = len(copies_failed)
         sys.exit(f"the mirror tags were not applied to {count} GitHub {'copy' if count == 1 else 'copies'}: "
-                 f"{', '.join(copies_failed)} (each one's error is above: a copy the push mirror has not made yet, "
-                 "or a private copy on a plan without rulesets); the Forgejo rules above were applied")
+                 f"{', '.join(copies_failed)} (each one's error and its likely cause are above); {forgejo}")
 
 
 if __name__ == "__main__":
