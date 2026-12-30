@@ -64,8 +64,11 @@ source "$root/scripts/docker-engine.sh"
 # has fails the same way, with the reason in Renovate's comment on the pull request (pub: "The current Dart SDK
 # version is 3.13.5. Because maestro requires SDK version ^3.14.0, version solving failed."). Move the image up to
 # a release whose base image (renovatebot/base-image's Dockerfile, its `install-tool` lines) has the toolchain the
-# repositories need: 44.257.9 has Flutter 3.50.1 and Dart 3.14.1, for the Flutter 3.50 the Flutter applications are on.
-RENOVATE_IMAGE=renovate/renovate:44.257.9-full@sha256:2a5f5bb9d5cd9c3dd737d76e22ebd7ea3cf7146dd862e0a0d65ee5aa05c490cb
+# repositories need: 45.60.0 has Flutter 3.50.4 and Dart 3.14.5, the Flutter the applications are on. Its .NET SDK
+# is 11 (Renovate 45's full image moved to it): nothing runs it here, because no repository has a NuGet lock file
+# (packages.lock.json), and the preset's rules are what keep the packages on .NET 10. A repository that adds a lock
+# file would have it restored by that SDK: read this again then.
+RENOVATE_IMAGE=renovate/renovate:45.60.0-full@sha256:0f62033906dde7a634339200c5af3134c2a12f7d8df05313c3d1a3577e672975
 
 # The global options (see the header): the branches Renovate pushes and opens pull requests from, where they
 # go, and what it does with a repository that has no config of its own.
