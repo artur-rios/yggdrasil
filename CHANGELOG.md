@@ -26,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Prometheus and Loki upgrade their data in place. Every metric the dashboards, the alert rules and the scrape filters
   read is still exposed by the new exporters, and Traefik 3.8 keeps the metrics paths private as 3.6 did. Prometheus
   v3.17.0 is the latest release: the long-term support line is v3.13.7, for whoever prefers it.
+- **The templates' pins are current again.** Renovate leaves `templates/` alone, so their images had fallen behind
+  what the repositories copied from them run: they move to Node 26.15.1, the .NET SDK 10.0.405, static-web-server
+  2.44.4, Debian 13.8, Alpine 3.25.1, busybox 1.38.0 and ReportGenerator 5.6.5. The Hugo image stays (it has no newer
+  release). Nothing changes in an existing repository.
 
 ### Fixed
 

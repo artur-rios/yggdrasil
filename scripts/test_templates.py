@@ -438,7 +438,7 @@ class LibraryScriptBehaviourTests(unittest.TestCase):
         self.assertEqual(len(collect), 1)
         self.assertIn("--collect:XPlat Code Coverage", collect[0])
         install = [call for call in self.calls() if call.startswith("tool install")]
-        self.assertIn("dotnet-reportgenerator-globaltool --version 5.5.11", install[0])
+        self.assertIn("dotnet-reportgenerator-globaltool --version 5.6.5", install[0])
 
     def test_given_an_empty_license_when_coverage_runs_then_it_is_the_same_as_none(self):
         # An unset credential can arrive as an empty variable.

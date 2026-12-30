@@ -13,14 +13,14 @@
 # The repository needs a package-lock.json (`npm ci --omit=dev`: only the dependencies, not the dev ones) and a
 # server that listens on process.env.PORT (8080) and answers GET /healthz with 200. Change the last line if the
 # entry file is not server.js.
-FROM node:24.22.1-alpine3.24@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS deps
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS deps
 
 WORKDIR /app
 COPY package.json package-lock.json ./
 # node_modules is made even when there are no dependencies to install, so the COPY below always has it.
 RUN npm ci --omit=dev && mkdir -p node_modules
 
-FROM node:24.22.1-alpine3.24@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
 
 ARG GIT_COMMIT=
 ARG YGG_ENVIRONMENT=

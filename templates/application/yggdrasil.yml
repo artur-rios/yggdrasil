@@ -22,7 +22,7 @@
 
 checks:
   test:                                  # the check's name: its status on every pull request
-    image: mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2
+    image: mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60
     run: ci/test.sh                      # given to sh -c, in the image, from the repository's root
     # docker: true                       # the CI engine's socket: Testcontainers, image builds
     # credentials:                       # ENV_VAR: Jenkins credential id, one of the catalog's `credentials`
@@ -36,7 +36,7 @@ checks:
 
 # release:                               # only with a release environment: the files of each release
 #   build:
-#     image: debian:12.15@sha256:854dd8ab51d62866dbd8f5431d15ce77b12983a2a4a1e1fe43a2395dc7ef9f61
+#     image: debian:13.8@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 #     run: ci/release.sh                 # RELEASE_TAG and RELEASE_VERSION are set
 #     files: ["dist/*.tar.gz"]
 #     credentials:                       # one of the catalog's `releaseCredentials`, never a check's
@@ -45,10 +45,10 @@ checks:
 #     workflow: release-windows.yml
 #     files: ["*/*.msi"]
 #   validate:                            # pass or fail, over the whole set ($RELEASE_FILES)
-#     image: debian:12.15@sha256:854dd8ab51d62866dbd8f5431d15ce77b12983a2a4a1e1fe43a2395dc7ef9f61
+#     image: debian:13.8@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 #     run: ci/validate.sh
 #   finalize:                            # after validate, over the same set: may only add files to it
-#     image: debian:12.15@sha256:854dd8ab51d62866dbd8f5431d15ce77b12983a2a4a1e1fe43a2395dc7ef9f61
+#     image: debian:13.8@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 #     run: ci/sign.sh                    # a manifest of $RELEASE_FILES, its signature
 #     files: ["signed/*"]
 #     credentials:                       # one of the catalog's `releaseCredentials`, as for build
