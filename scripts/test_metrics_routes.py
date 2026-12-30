@@ -15,6 +15,13 @@ would send. Behind Traefik, Jenkins answers 400 to a raw ;, Jetty decodes the re
 segments again, and Stapler matches URL names exactly: the rule leaves out every form that could end up
 as /prometheus there, case included, and holds even with sanitizePath off. The rule is evaluated with
 RE2's meaning (Traefik's regexp is Go's), not Python's. The live check is in the pull request.
+
+The normalization modelled here is v3.6's. Since v3.7.18 and v3.8.0, sanitizePath also drops a dot segment
+that carries path parameters (/foo/.;bar/baz is forwarded as /foo/baz, per Traefik's migration guide), which
+routing_path() does not do: the rules leave the metrics paths out in either form (the dot segments and
+their parameters are part of the pattern), so the model errs on the side of the longer path. Checked live
+when the platform moved to v3.8 (2026-12-30): every path of the four lists below, sent raw to Traefik 3.6.25
+and to 3.8.3 with these two rules, got Traefik's 404 for the metrics paths and a route for the others.
 """
 
 import pathlib
@@ -137,7 +144,8 @@ class MetricsRoutesTests(unittest.TestCase):
                 ("grafana", "grafana", GRAFANA_METRICS, GRAFANA_KEPT))
 
     def test_given_traefiks_normalization_when_applied_then_it_resolves_what_traefik_resolves(self):
-        # The helper the other tests stand on, against what Traefik v3.6 itself did in the live check.
+        # The helper the other tests stand on, against what Traefik v3.6 itself did in the live check (see the
+        # module docstring for what v3.8 resolves beyond it).
         self.assertEqual(routing_path("/x/../prometheus/"), "/prometheus/")
         self.assertEqual(routing_path("//prometheus"), "/prometheus")
         self.assertEqual(routing_path("/%70rometheus/"), "/prometheus/")
