@@ -56,7 +56,7 @@ x-logging: &logging
 # (^pattern$), so an alternation must stay inside a group, and Compose would interpolate a $ in it.
 # scripts/test_socket_proxies.py checks these lists.
 x-socket-proxy: &socket-proxy
-  image: wollomatic/socket-proxy:1.13.1@sha256:3935b709275e4ec35d6ed5a5c4a1f0d01ed31eec5e7234efc3357ecd47689002
+  image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
   restart: unless-stopped
   logging: *logging
   read_only: true
@@ -85,7 +85,7 @@ services:
   traefik:
     # v3.6.1 or later: earlier versions ask Docker for API 1.24, which Docker Engine 29 refuses
     # ("client version 1.24 is too old"), and then see no containers, so no routes and no certificate.
-    image: traefik:v3.6
+    image: traefik:v3.8
     restart: unless-stopped
     logging: *logging
     # The static configuration is a file, rendered by scripts/platform.sh from the platform's settings
@@ -210,7 +210,7 @@ services:
       traefik.http.services.console.loadbalancer.server.port: "8080"
 
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     restart: unless-stopped
     logging: *logging
     command:
@@ -271,7 +271,7 @@ services:
     # it, mounted over the container's own /proc/net, and netlink is off because it would ask the
     # container's namespace instead. The textfile directory holds yggdrasil_user_info (which uid is
     # which user), rendered by scripts/platform.sh.
-    image: prom/node-exporter:v1.9.1
+    image: prom/node-exporter:v1.13.1
     restart: unless-stopped
     logging: *logging
     read_only: true
@@ -299,7 +299,7 @@ services:
     # `cgroup: host` is what lets it see them. Only the two series the dashboards use are kept
     # (Prometheus drops the rest, see prometheus.yml); the metric groups the dashboards never read are
     # turned off here so they are not even collected.
-    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    image: ghcr.io/google/cadvisor:v0.62.0
     restart: unless-stopped
     logging: *logging
     read_only: true
@@ -319,7 +319,7 @@ services:
     # and keeps the build info as yggdrasil_container_info, which is how a container id from cAdvisor
     # gets its name, stack and environment. The watchdog job asks it to probe the URLs of
     # watchdog.json (prometheus/blackbox.yml has the module).
-    image: prom/blackbox-exporter:v0.27.0
+    image: prom/blackbox-exporter:v0.30.0
     restart: unless-stopped
     logging: *logging
     read_only: true
@@ -331,7 +331,7 @@ services:
       - telemetry
 
   loki:
-    image: grafana/loki:3.5.0
+    image: grafana/loki:3.7.11
     restart: unless-stopped
     logging: *logging
     command: -config.file=/etc/loki/config.yml
@@ -356,7 +356,7 @@ services:
     # alloy/config.alloy says why), labelled with the environment its yggdrasil.environment label names
     # (deploy.sh sets it; platform containers have none). The APIs also keep their rolling
     # JSON files in their own volumes; those are the durable copy, this is the searchable one.
-    image: grafana/alloy:v1.10.0
+    image: grafana/alloy:v1.23.0
     restart: unless-stopped
     logging: *logging
     command:

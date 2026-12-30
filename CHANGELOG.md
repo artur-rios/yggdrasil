@@ -19,6 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `pipefail` (SC2337: grep can leave before the writer ends, and the pipeline then fails on the writer's SIGPIPE):
   the three places in `scripts/host.sh` that asked whether a package is installed, or whether a user is in the
   `docker` group, read the command's output from a here-string instead.
+- **The platform's images are at their latest releases, except the two that need a migration.** In
+  `platform/compose.yml`: socket-proxy 1.14.0, Traefik v3.8, Prometheus v3.17.0, node-exporter v1.13.1, cAdvisor
+  v0.62.0 (from `ghcr.io/google/cadvisor`: its old registry stopped at v0.55.1), blackbox-exporter v0.30.0, Loki 3.7.11
+  and Alloy v1.23.0. They take effect at the next `platform.sh up` after the pull, which recreates those containers;
+  Prometheus and Loki upgrade their data in place. Every metric the dashboards, the alert rules and the scrape filters
+  read is still exposed by the new exporters, and Traefik 3.8 keeps the metrics paths private as 3.6 did. Prometheus
+  v3.17.0 is the latest release: the long-term support line is v3.13.7, for whoever prefers it.
 
 ### Fixed
 

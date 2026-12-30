@@ -322,7 +322,7 @@ class DashboardTests(unittest.TestCase):
 
 
 
-PROMETHEUS_IMAGE = "prom/prometheus:v3.5.0"  # the one platform/compose.yml pins
+PROMETHEUS_IMAGE = "prom/prometheus:v3.17.0"  # the one platform/compose.yml pins
 A, B, C = "a" * 64, "b" * 64, "c" * 64
 
 
