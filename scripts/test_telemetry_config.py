@@ -43,7 +43,9 @@ nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
 
 # Grafana reads $NAME as an environment variable and $$ as a literal $ -- but not in every field. Measured on
 # grafana/grafana:12.1.0: data sources, contact points and a rule's title and labels are expanded; a rule's
-# query models and annotations and a notification template are passed on as written.
+# query models and annotations and a notification template are passed on as written. 13.4.1 does the same: from
+# one rendered tree, the two versions held the same rules, templates, contact points, data sources and dashboards
+# (compared through the API on 2026-12-30), and 13.4.1 deleted what a second, smaller tree no longer named.
 REFERENCES = ("$TELEGRAM_BOT_TOKEN", "$TELEMETRY_REMOTE_PASSWORD")
 NOT_EXPANDED = {"rules.yml": {"model", "annotations"}, "templates.yml": {"template"}}
 

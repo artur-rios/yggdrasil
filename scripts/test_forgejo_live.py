@@ -3,7 +3,7 @@
     YGG_FORGEJO_TESTS=1 python3 -m unittest discover -s scripts -p test_forgejo_live.py -v
 
 test_forge.py and test_rules.py check what the two send against fakes; these check that the fakes are
-right: that Forgejo 16.0.6 (the image platform/compose.yml pins) takes those requests, answers the way
+right: that Forgejo 17.0.5 (the image platform/compose.yml pins) takes those requests, answers the way
 the scripts read it, and that the protections rules.py applies really hold -- `claude` cannot merge a
 Jenkinsfile change, push a release branch or create, move or delete a version tag, a `rules: basic`
 repository refuses force pushes and deletions, and the owner, an administrator, can still merge past
@@ -286,6 +286,10 @@ class ForgejoLiveTests(ForgejoClient, unittest.TestCase):
                # of reach here): Forgejo refuses a clone from a local address by default, and production
                # keeps that default. No other test migrates, so it changes nothing for them.
                "--env=FORGEJO__migrations__ALLOW_LOCALNETWORKS=true",
+               # And since Forgejo 17 a migration or a mirror over http:// is refused too ("unencrypted transfer
+               # protocols are disabled"): this server has no certificate. Production keeps that default as
+               # well: migrate.py only ever talks to https://github.com.
+               "--env=FORGEJO__migrations__ALLOW_UNENCRYPTED=true",
                pinned_image())
         cls.wait_for_health()
 

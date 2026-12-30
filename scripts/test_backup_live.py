@@ -6,7 +6,7 @@ test_backup.py checks what scripts/backup.sh sends to docker against a fake one;
 "Restoring" is a list of commands nothing had run. This proves the two together, the way a rebuilt
 machine would live them:
 
-  1. Forgejo 16.0.6 (the image platform/compose.yml pins) runs with the labels Compose puts on it, and
+  1. Forgejo 17.0.5 (the image platform/compose.yml pins) runs with the labels Compose puts on it, and
      holds a repository: two commits, a tag on the first, a published release on that tag with a file
      attached.
   2. The real `scripts/backup.sh run` dumps it (a scratch HOME, backup.conf and target; the item is

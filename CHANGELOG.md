@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Forgejo 17 and Grafana 13 (two major versions: read this before `platform.sh up`).** `platform/compose.yml`
+  moves Forgejo from 16.0.6 to 17.0.5 and Grafana from 12.1.0 to 13.4.1. Forgejo 16 reached its end of life on
+  2026-10-29 and no longer gets security fixes. Both rewrite their database at the first start and neither goes
+  back: the way back is the copy made before.
+  - **Before the next `platform.sh up`, on each server**: copy the `yggdrasil_grafana` volume aside (it is in no
+    backup item), and on the DevOps Server make sure last night's `forgejo` backup is there (or run
+    `scripts/backup.sh run`). Then pull and `platform.sh up`: Forgejo migrates its database as it starts, and
+    `docker exec <forgejo container> forgejo doctor check --all` should then report nothing.
+  - Nothing in yggdrasil's use of Forgejo changes: the live suites (`forge.sh`, `rules.py`, `migrate.py`, backup and
+    restore) pass on 17.0.5 as they are, and the pinned Renovate opens its pull requests against it. Only the test
+    server needed a setting: since 17, a migration or mirror over `http://` is refused unless
+    `[migrations] ALLOW_UNENCRYPTED` is on, which the tests set for their local server and production does not need
+    (every mirror is `https://github.com`).
+  - Grafana 13 loads the rendered provisioning exactly as 12 did (the same rules, templates, contact points, data
+    sources and dashboards, compared through the API) and keeps hand-made dashboards, folders, stars and users. The
+    Overview is still the home page (13 serves it as `/d/default-home-dashboard/overview`).
+  - Grafana runs on both servers; Forgejo only on the DevOps Server (the `forge` profile).
 - **The pinned tools and images are at their latest releases.** Flutter 3.50.4 (the console's image, its checks and
   workflows, and `dev-toolchains`, which also moves Go to 1.27.5, the docs sites' `golang` image: on a development
   machine, run `ygg install` and then `dev-toolchains` as `dev` to get them); in `ci/tools.sh`, the Docker client
