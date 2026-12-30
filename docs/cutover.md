@@ -2271,8 +2271,10 @@ tags, the Jenkins webhook
 only), `created the Jenkins webhook`, and for the copy `created ruleset 'mirror tags'`; **no line starting
 `warning:`**. It exits `0`; or `1` with `the mirror tags were not applied to N GitHub copies: ...`, which is
 expected **only** for the repositories that are private and in the catalog (4.3's file) on a plan without
-rulesets: their line says `not applied: ... 403 ...`. Their tags on GitHub are not protected until the plan
-changes; `verify` accepts it (`rulesets not available here`).
+rulesets: their line says `not applied: ... 403 ... (a private copy on a plan without rulesets)`. Their tags on
+GitHub are not protected until the plan changes; `verify` accepts it (`rulesets not available here`). Any other
+cause in those brackets (a copy the push mirror has not made, a token that may not administer the copy) is to fix,
+then run again.
 **If it fails:** `warning: Forgejo left jenkins off who may merge ...`: that bot lacks write access: 5.14, then
 `rules.py` again (the run itself exits `0` with the warning, so read the lines). A line `<repo>: <error>` with
 nothing after it stopped the run: fix it, run again. A `404` on a copy: it is not on GitHub under `artur-rios`.

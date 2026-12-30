@@ -1145,6 +1145,16 @@ class MirrorCommandTests(unittest.TestCase):
         self.assertIsInstance(exit_.code, str)
         self.assertIn("mirror tags were not applied", exit_.code)
         self.assertIn("GH_TOKEN", str(exit_.code))
+        self.assertIn("the Forgejo rules above were applied", exit_.code)
+
+    def test_given_dry_run_without_a_github_token_when_run_then_it_does_not_say_forgejo_was_written(self):
+        # bifrost, 2026-12-30: the dry run ended with "the Forgejo rules above were applied".
+        fakes, _, out, _, exit_ = self.run_main(["--dry-run", "shop-api"], self.ENV, gh="")
+        self.assertEqual(fakes["token"].writes(), [])
+        self.assertIn("would protect branch", out)
+        self.assertIn("mirror tags were not applied", exit_.code)
+        self.assertNotIn("were applied", exit_.code.replace("were not applied", ""))
+        self.assertIn("this was a dry run: nothing was written to Forgejo either", exit_.code)
 
     def test_given_no_gh_at_all_when_run_with_a_mirror_then_it_is_the_same_as_no_token(self):
         fakes, _, out, _, exit_ = self.run_main(["--dry-run", "shop-api"], self.ENV, gh=None)
@@ -1205,6 +1215,10 @@ class MirrorCommandTests(unittest.TestCase):
         self.assertIsInstance(exit_.code, str)
         self.assertIn("the mirror tags were not applied to 3 GitHub copies", exit_.code)
         self.assertIn("shop-api, toolkit, notes", exit_.code)
+        # Each line says the likely cause of its own status; the closing line no longer guesses one for all.
+        self.assertEqual(out.count("404 Not Found (the push mirror has not made this copy yet, or the token "
+                                   "cannot see it)"), 3)
+        self.assertNotIn("plan without rulesets", exit_.code)
 
     def test_given_github_refusing_one_copy_when_run_then_the_others_are_applied_and_it_exits_1(self):
         class RefusesToolkit(FakeGitHub):
@@ -1220,8 +1234,64 @@ class MirrorCommandTests(unittest.TestCase):
         written = [p.split("/")[3] for _, p, _ in github.writes()]
         self.assertEqual(written, ["shop-api", "notes"])  # storefront and scratch are basic: no copy rules
         self.assertIn(f"toolkit (GitHub copy {MIRROR}/toolkit): not applied: GET", out)
-        self.assertIn("403 Upgrade to GitHub Pro", out)
+        self.assertIn("403 Upgrade to GitHub Pro or make this repository public (a private copy on a plan without "
+                      "rulesets)", out)
         self.assertIn("the mirror tags were not applied to 1 GitHub copy: toolkit", exit_.code)
+        self.assertIn("the Forgejo rules above were applied", exit_.code)
+
+    def test_given_a_token_that_may_not_administer_a_copy_when_run_then_its_line_says_what_the_token_needs(self):
+        # bifrost, 2026-12-30: a fine-grained token that did not list the new repository. The copy was there
+        # and public, and the closing line blamed a missing or private copy.
+        for message in ("Resource not accessible by personal access token", "Must have admin rights to Repository."):
+            with self.subTest(message=message):
+                class NoAdministration(FakeGitHub):
+                    def request(self, method, path, body=None):
+                        if method != "GET" and f"/{MIRROR}/toolkit/" in path:
+                            self.calls.append((method, path, body))
+                            raise rules.ApiError(method, path, 403, message)
+                        return super().request(method, path, body)
+
+                # Only toolkit: one fake keeps the rulesets of every copy, so a later copy would be a PUT.
+                _, out, exit_ = self.run_with_github(NoAdministration(), ["toolkit"])
+                self.assertIn(f"toolkit (GitHub copy {MIRROR}/toolkit): not applied: POST /repos/{MIRROR}/toolkit/"
+                              f"rulesets: 403 {message} (the token may not administer this copy: it needs "
+                              "Administration: read and write on it, and a fine-grained token must list the "
+                              "repository)", out)
+                self.assertIn("the mirror tags were not applied to 1 GitHub copy: toolkit", exit_.code)
+                self.assertNotIn("push mirror", exit_.code)
+                self.assertNotIn("plan without rulesets", exit_.code)
+
+    def test_given_a_refusal_github_does_not_explain_when_run_then_the_line_adds_no_cause(self):
+        class Broken(FakeGitHub):
+            def request(self, method, path, body=None):
+                if f"/{MIRROR}/toolkit/" in path:
+                    self.calls.append((method, path, body))
+                    raise rules.ApiError(method, path, 500, "Server Error")
+                return super().request(method, path, body)
+
+        _, out, _ = self.run_with_github(Broken())
+        self.assertIn("rulesets?per_page=100: 500 Server Error\n", out)
+
+    def test_given_a_token_github_does_not_accept_when_run_then_its_line_says_so(self):
+        class BadCredentials(FakeGitHub):
+            def request(self, method, path, body=None):
+                self.calls.append((method, path, body))
+                raise rules.ApiError(method, path, 401, "Bad credentials")
+
+        _, out, _ = self.run_with_github(BadCredentials(), ["toolkit"])
+        self.assertIn("401 Bad credentials (GitHub did not accept the token: it is wrong, expired or revoked)", out)
+
+    def test_given_dry_run_and_a_refused_copy_when_run_then_it_does_not_say_forgejo_was_written(self):
+        class Missing(FakeGitHub):
+            def request(self, method, path, body=None):
+                self.calls.append((method, path, body))
+                raise rules.ApiError(method, path, 404, "Not Found")
+
+        forgejo, _, exit_ = self.run_with_github(Missing(), ["--dry-run", "toolkit"])
+        self.assertEqual(forgejo.writes(), [])
+        self.assertIn("the mirror tags were not applied to 1 GitHub copy: toolkit", exit_.code)
+        self.assertNotIn("were applied", exit_.code)
+        self.assertIn("this was a dry run: nothing was written to Forgejo either", exit_.code)
 
     def test_given_a_forgejo_error_when_run_then_it_still_stops_the_run(self):
         # Only a copy's failure is carried on from: one of Forgejo's own still stops the run, as before.
