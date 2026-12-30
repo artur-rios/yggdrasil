@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.12] - 2026-12-30
+
 ### Added
 
 - **`bifrost` is in the catalog.** The family's design system is a `repositories` entry with the release branch
@@ -2307,7 +2309,8 @@ pull and the first deploy of each application.
 - The console (Flutter) for the web and Android, showing every system's status and, expanded, each of its
   applications.
 
-[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.11...HEAD
+[Unreleased]: https://github.com/artur-rios/yggdrasil/compare/v0.21.12...HEAD
+[0.21.12]: https://github.com/artur-rios/yggdrasil/compare/v0.21.11...v0.21.12
 [0.21.11]: https://github.com/artur-rios/yggdrasil/compare/v0.21.10...v0.21.11
 [0.21.10]: https://github.com/artur-rios/yggdrasil/compare/v0.21.9...v0.21.10
 [0.21.9]: https://github.com/artur-rios/yggdrasil/compare/v0.21.8...v0.21.9
