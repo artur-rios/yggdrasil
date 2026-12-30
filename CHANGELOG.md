@@ -19,6 +19,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `MONETA_CLOUDFLARE_PROXIED` has: `true` when the platform's `CLOUDFLARE_PROXIED` is, so Mosaic counts each visitor
   rather than the Cloudflare address that served them.
 
+### Changed
+
+- **Renovate assigns its pull requests to the owner.** Forgejo's **Pull requests** page lists what you wrote, are
+  assigned or are asked to review; a pull request by `renovate` had no assignee, so it showed only under **In your
+  repositories**. The shared preset (`renovate/default.json`) now sets `assignees` to the catalog's owner. Renovate
+  assigns when it opens a pull request: the ones already open stay unassigned. Repositories read the preset from
+  `develop`, so this takes effect at Renovate's next run after the merge, without a release.
+
 ## [0.21.11] - 2026-12-22
 
 ### Added
