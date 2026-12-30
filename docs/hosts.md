@@ -458,7 +458,7 @@ The rest is the owner's, once, and stays in `dev`'s home (mode `750`), so the sy
 2. **The toolchains, in `dev`'s home.** As `dev`, `dev-toolchains` installs what the repositories build with,
    each download checked against its published checksum before it is unpacked or run: Flutter 3.50.4 (the
    repositories' `FLUTTER_SHA256`) into `~/sdk/flutter`, rustup's stable Rust with clippy and rustfmt into
-   `~/.cargo`, Go 1.27.5 into `~/sdk/go`, Hugo extended 0.165.0 into `~/sdk/hugo`, the newest Node LTS into
+   `~/.cargo`, Go 1.27.5 into `~/sdk/go`, Hugo extended 0.173.2 into `~/sdk/hugo`, the newest Node LTS into
    `~/sdk/node`, and uv (with ShellCheck as a uv tool) into `~/.local/bin`. It adds their `PATH` to
    `~/.profile` once, between `# >>> dev sdk >>>` and `# <<< dev sdk <<<`. It is safe to run again: what is
    there at its version is left alone, and after a pin changes (a new `dev-toolchains` from `ygg install`) it
