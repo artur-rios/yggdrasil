@@ -553,7 +553,7 @@ template's `README.md` to the repository, and the stack files from `templates/st
 |---|---|---|
 | `templates/application/` | a deployed application: `yggdrasil.yml` and the `CONTRIBUTING.md` of the release model | `yggdrasil.yml`, `CONTRIBUTING.md` |
 | `templates/site-static/` | a site that is already built (a directory of files) | `Dockerfile`, `yggdrasil.yml`, `README.md` |
-| `templates/site-hugo/` | a Hugo site | the same |
+| `templates/site-hugo/` | a Hugo site | the same, and `ci/build.sh` |
 | `templates/site-vite/` | a Vite single-page app | the same |
 | `templates/site-next-static/` | a Next.js static export | the same |
 | `templates/site-next-server/` | a server-rendered Next.js site | the same, and `app/healthz/route.js` |
