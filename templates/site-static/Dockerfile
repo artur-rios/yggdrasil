@@ -13,7 +13,7 @@
 # The server runs as a numeric non-root user and has no shell, so nothing is run in this image: the files are
 # only copied. Port 8080. /healthz answers 200 from a file of its own. There is no HEALTHCHECK instruction,
 # for the same reason (no shell, and no client in the image to probe with): the status API probes /healthz.
-FROM joseluisq/static-web-server:2.44.1@sha256:94618e3d17802265a21926217e6f9e7832b311b6fbf5933684001739fafed06a
+FROM joseluisq/static-web-server:2.44.4@sha256:9816c7236b4ff2b591f0866870943efd56887803bf6fd4e7d7195790933b58d9
 
 ARG SITE_DIR=public
 ARG PUBLIC_PATH=
