@@ -24,7 +24,7 @@ checks:
     # Only console/ and the scripts that build it. .gitattributes decides the line endings dart format sees.
     paths: ["console/**", "ci/console.sh", "ci/flutter-env.sh", "ci/android-sdk.sh", ".gitattributes"]
   platform:                              # ShellCheck, the unit suite, the live Docker and Forgejo suites, Compose (ci.yml: "Platform")
-    image: python:3.12.15-bookworm@sha256:14a4933e6cef421424f7a66d89a3f4eafcbd0d90e0a822251f298e05132dc735
+    image: python:3.15.3-bookworm@sha256:24821a1f4b9c4e486aa3f4229dee2c509587aa71e52141ed8bb7aca96f83ab14
     run: ci/platform.sh
     docker: true                         # the socket proxies and Forgejo containers
     # No paths: its unit suite reads files from nearly every part of the repository (the catalog, stacks, platform,
